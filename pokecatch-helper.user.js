@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Poke'Catch辅助工具
 // @namespace    https://pokecatch-online.app/
-// @version      2.41.2.4
-// @description  基于 ranni0225 的 2.41.2。批量升满阶满级、本系排名与材料预览。可选本机扩展后台配队。
+// @version      2.41.2.5
+// @description  基于 ranni0225 的 2.41.2。按家族补齐收藏，普通进化、游戏商店补购与批量培养。可选本机扩展后台配队。
 // @license      MIT
 // @homepageURL  https://github.com/yfc95615532/pokecatch-helper
 // @match        https://pokecatch-online.app/*
@@ -5447,8 +5447,12 @@ const baseId=typeof teamRecCore.baseSpeciesId==="function"?teamRecCore.baseSpeci
 const memoKey=`${isFoe?1:0}|${speciesId}|${effectiveLevel}|${rankValue}|${isShiny?1:0}|${shinyBonus}|${inZone?1:0}|${allyEliteTier}|${hpMult}|${statMult}`;if(maxHpMemo.has(memoKey))return maxHpMemo.get(memoKey);try{const simMon={id:speciesId,level:effectiveLevel,rank:rankValue,shiny:isShiny,shinyBonus,statMult,taste:{active:false}};const stats=battleSim.calcStats(gameData,speciesData,simMon,effectiveLevel,isFoe,allyEliteTier);const maxHp=battleSim.calcMaxHp(gameData,stats,effectiveLevel,inZone,hpMult);const resolved=Number.isFinite(maxHp)&&maxHp>0?Math.round(maxHp):null;if(maxHpMemo.size>256)maxHpMemo.clear();maxHpMemo.set(memoKey,resolved);return resolved;}catch{return null;}};}
 function createResolveMoveType(getTeamRecController){let cachedGameDataRef=null;let cachedMoveTypeByKey=null;return moveKey=>{if(!moveKey)return"";const gameData=resolveLazyPaceGameData(getTeamRecController?.());if(!gameData)return"";if(gameData!==cachedGameDataRef||!cachedMoveTypeByKey){cachedGameDataRef=gameData;cachedMoveTypeByKey=new Map();const typeNames=getLazySharedMods()?.data_loader?.TYPE_NAMES||[];const moveList=Array.isArray(gameData.moves)?gameData.moves:Object.values(gameData.moves||{});for(const move of moveList){if(!move?.key)continue;const rawType=move.type;const typeKey=typeof rawType==="number"?typeNames[rawType]||"":typeof rawType==="string"?rawType.trim().toLowerCase():"";if(typeKey)cachedMoveTypeByKey.set(String(move.key),typeKey);}}
 return cachedMoveTypeByKey.get(String(moveKey))||"";};}
-// PKC batch training 2.41.2.4
-const PKC_TRAIN_CSS=":host{all:initial;color-scheme:dark;font:14px/1.45 \"Microsoft YaHei\",\"PingFang SC\",system-ui,sans-serif;color:#f2f5fd}\n*{box-sizing:border-box} [hidden]{display:none!important}\nbutton,select,input{font:inherit;min-width:0;color:inherit;background:#222d43;border:1px solid #40506a;border-radius:9px;min-height:34px;padding:5px 10px;margin:0}\nbutton,select,input[type=checkbox],label.pick{cursor:pointer}\nbutton:hover:not(:disabled),select:hover{border-color:#5dd7bf;background:#293950}\nbutton:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #69e1c2;outline-offset:2px}\nbutton:disabled{opacity:.44;cursor:default}\nbutton.go{font-weight:750;background:#74e4c4;border-color:#74e4c4;color:#0d312d}\nbutton.go:hover:not(:disabled){background:#94f1d6}\nbutton.stop{color:#ffbcae;border-color:#db8172}\ninput[type=checkbox]{width:17px;height:17px;min-height:0;accent-color:#73e6c6;flex-shrink:0}\nmain{position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;padding:10px;background:#060d1c9c}\nsection{display:flex;flex-direction:column;max-height:min(91vh,850px);max-height:min(92dvh,850px);width:min(680px,100%);min-width:0;overflow:hidden;background:#111a2a;border:1px solid #41516a;border-radius:19px;box-shadow:0 16px 65px #0009}\nheader,footer,.bar,.nav,.title,.pick,.pay,.stats,.sum,.allocation{display:flex;align-items:center;gap:8px}\nheader,footer,.bar,.title,.stats,.sum,.allocation{justify-content:space-between}\nheader,footer{padding:12px 16px;background:#182237;flex:none}\nheader{border-bottom:1px solid #354158} footer{border-top:1px solid #354158;flex-wrap:wrap}\nh2{font-size:18px;line-height:1.3;letter-spacing:.3px;margin:0}\nh3{font-size:15px;margin:14px 0 7px}p{margin:5px 0}\nsmall,.hint{font-size:12px;color:#adbed6;line-height:1.55}\nb,strong,.num{font-variant-numeric:tabular-nums}strong,.ok{color:#7ee9ca}\n.bad{color:#ffad9f!important}.warn{color:#ffd086}.gold{color:#ffd580}\n#body{overflow:auto;overscroll-behavior:contain;scrollbar-color:#4d657f #162032;min-height:0;padding:13px 16px 16px}\n#controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 10px}\n#controls label{display:grid;gap:3px;font-size:12px;color:#becee3}\n#controls input,#controls select{width:100%;color:#f3f7ff;font-size:13px;padding:4px 7px}\n.bar{margin:12px 0 8px;flex-wrap:wrap}.bar button,.nav button,.allocation button,.tiny{padding:3px 8px;font-size:12px;min-height:30px}\n.bar span{margin-right:auto}.bar input{margin-right:3px}\n#cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}\narticle,.allocation,.bill,.warning{border-radius:13px;background:#1a263b;border:1px solid #36455e;padding:10px 12px;min-width:0}\narticle.on{border-color:#64dbbd;background:#183538}\narticle.off{opacity:.72}\n.pick{flex:1;min-width:0;gap:7px}.pick b{overflow-wrap:anywhere}.pick small{display:block}\nimg{width:48px;height:48px;object-fit:contain;image-rendering:pixelated;flex-shrink:0}\n.stats{margin:6px 0 0;line-height:1.55;font-size:12px;color:#b7c9df;gap:4px;flex-wrap:wrap}\n.stats b{color:#f0f5fd}.stats .best{color:#78e8c4}.stats span{white-space:nowrap}\n.nav{justify-content:center;margin-top:12px}.nav span{min-width:86px;text-align:center;font-size:13px}\n#summary{flex:1;min-width:130px}#summary small{display:block}\nfooter button{white-space:nowrap}.warning{margin-top:8px;line-height:1.65;font-size:13px;color:#ffd4a1;background:#372c24;border-color:#795734}\n.warning input{vertical-align:middle;margin-right:6px}\n.bill{display:grid;grid-template-columns:1fr 1fr;gap:3px 18px}.sum{font-size:13px;padding:3px 0}.sum b{white-space:nowrap}\n.allocation{margin-top:8px;flex-wrap:wrap}.alloc-name{display:flex;align-items:center;gap:6px;flex:1;min-width:182px}.alloc-name small{display:block}\n.pay{gap:6px;flex-wrap:wrap}.pay label{font-size:12px}.pay select{font-size:14px;margin-left:4px;min-width:53px;padding:3px 5px}\nprogress{width:100%;height:14px;accent-color:#74e4c4}.center{text-align:center;padding:23px 6px}.empty{grid-column:1/-1;color:#b8cae0;text-align:center;padding:42px 4px}\ndetails{font-size:12px;color:#c0d2e7;margin:10px 0 0}summary{cursor:pointer;color:#9cd1fa}\n@media(max-width:590px){main{padding:6px}header,footer,#body{padding:10px}#controls{grid-template-columns:repeat(2,minmax(0,1fr))}#cards,.bill{grid-template-columns:1fr}section{border-radius:14px;max-height:96dvh}article{padding:8px 10px}header small{display:none}.bar{gap:5px}.allocation{padding:8px}#summary{flex-basis:100%}footer button.go{flex:1}.pay{gap:10px}#controls input{font-size:16px}img{width:44px;height:44px}}\n@media(max-height:520px){section{max-height:97dvh}header,footer{padding-block:6px}header small{display:none}}\n";
+// PKC batch training 2.41.2.5
+const PKC_TRAIN_CSS=":host{all:initial;color-scheme:dark;font:14px/1.45 \"Microsoft YaHei\",\"PingFang SC\",system-ui,sans-serif;color:#f2f5fd}\n*{box-sizing:border-box} [hidden]{display:none!important}\nbutton,select,input{font:inherit;min-width:0;color:inherit;background:#222d43;border:1px solid #40506a;border-radius:9px;min-height:34px;padding:5px 10px;margin:0}\nbutton,select,input[type=checkbox],label.pick{cursor:pointer}\nbutton:hover:not(:disabled),select:hover{border-color:#5dd7bf;background:#293950}\nbutton:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #69e1c2;outline-offset:2px}\nbutton:disabled{opacity:.44;cursor:default}\nbutton.go{font-weight:750;background:#74e4c4;border-color:#74e4c4;color:#0d312d}\nbutton.go:hover:not(:disabled){background:#94f1d6}\nbutton.stop{color:#ffbcae;border-color:#db8172}\ninput[type=checkbox]{width:17px;height:17px;min-height:0;accent-color:#73e6c6;flex-shrink:0}\nmain{position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;padding:10px;background:#060d1c9c}\nsection{display:flex;flex-direction:column;max-height:min(91vh,850px);max-height:min(92dvh,850px);width:min(680px,100%);min-width:0;overflow:hidden;background:#111a2a;border:1px solid #41516a;border-radius:19px;box-shadow:0 16px 65px #0009}\nheader,footer,.bar,.nav,.title,.pick,.pay,.stats,.sum,.allocation{display:flex;align-items:center;gap:8px}\nheader,footer,.bar,.title,.stats,.sum,.allocation{justify-content:space-between}\nheader,footer{padding:12px 16px;background:#182237;flex:none}\nheader{border-bottom:1px solid #354158} footer{border-top:1px solid #354158;flex-wrap:wrap}\nh2{font-size:18px;line-height:1.3;letter-spacing:.3px;margin:0}\nh3{font-size:15px;margin:14px 0 7px}p{margin:5px 0}\nsmall,.hint{font-size:12px;color:#adbed6;line-height:1.55}\nb,strong,.num{font-variant-numeric:tabular-nums}strong,.ok{color:#7ee9ca}\n.bad{color:#ffad9f!important}.warn{color:#ffd086}.gold{color:#ffd580}\n#body{overflow:auto;overscroll-behavior:contain;scrollbar-color:#4d657f #162032;min-height:0;padding:13px 16px 16px}\n#controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 10px}\n#controls label{display:grid;gap:3px;font-size:12px;color:#becee3}\n#controls input,#controls select{width:100%;color:#f3f7ff;font-size:13px;padding:4px 7px}\n.bar{margin:12px 0 8px;flex-wrap:wrap}.bar button,.nav button,.allocation button,.tiny{padding:3px 8px;font-size:12px;min-height:30px}\n.bar span{margin-right:auto}.bar input{margin-right:3px}\n#cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}\n#collection{margin:0 0 10px}#collection details{margin:3px 0}\n.stats .bad{white-space:normal;overflow-wrap:anywhere}.sum{flex-wrap:wrap}\narticle,.allocation,.bill,.warning{border-radius:13px;background:#1a263b;border:1px solid #36455e;padding:10px 12px;min-width:0}\narticle.on{border-color:#64dbbd;background:#183538}\narticle.off{opacity:.72}\n.pick{flex:1;min-width:0;gap:7px}.pick b{overflow-wrap:anywhere}.pick small{display:block}\nimg{width:48px;height:48px;object-fit:contain;image-rendering:pixelated;flex-shrink:0}\n.stats{margin:6px 0 0;line-height:1.55;font-size:12px;color:#b7c9df;gap:4px;flex-wrap:wrap}\n.stats b{color:#f0f5fd}.stats .best{color:#78e8c4}.stats span{white-space:nowrap}\n.nav{justify-content:center;margin-top:12px}.nav span{min-width:86px;text-align:center;font-size:13px}\n#summary{flex:1;min-width:130px}#summary small{display:block}\nfooter button{white-space:nowrap}.warning{margin-top:8px;line-height:1.65;font-size:13px;color:#ffd4a1;background:#372c24;border-color:#795734}\n.warning input{vertical-align:middle;margin-right:6px}\n.bill{display:grid;grid-template-columns:1fr 1fr;gap:3px 18px}.sum{font-size:13px;padding:3px 0}.sum b{white-space:nowrap}\n.allocation{margin-top:8px;flex-wrap:wrap}.alloc-name{display:flex;align-items:center;gap:6px;flex:1;min-width:182px}.alloc-name small{display:block}\n.pay{gap:6px;flex-wrap:wrap}.pay label{font-size:12px}.pay select{font-size:14px;margin-left:4px;min-width:53px;padding:3px 5px}\nprogress{width:100%;height:14px;accent-color:#74e4c4}.center{text-align:center;padding:23px 6px}.empty{grid-column:1/-1;color:#b8cae0;text-align:center;padding:42px 4px}\ndetails{font-size:12px;color:#c0d2e7;margin:10px 0 0}summary{cursor:pointer;color:#9cd1fa}\n@media(max-width:590px){main{padding:6px}header,footer,#body{padding:10px}#controls{grid-template-columns:repeat(2,minmax(0,1fr))}#cards,.bill{grid-template-columns:1fr}section{border-radius:14px;max-height:96dvh}article{padding:8px 10px}header small{display:none}.bar{gap:5px}.allocation{padding:8px}#summary{flex-basis:100%}footer button.go{flex:1}.pay{gap:10px}#controls input{font-size:16px}img{width:44px;height:44px}}\n@media(max-height:520px){section{max-height:97dvh}header,footer{padding-block:6px}header small{display:none}}\n";
+function pkcXpForward(prev,next){
+  return !!next && (next.rank??0)===prev.rank && (next.level>prev.level ||
+    next.level===prev.level && (next.xp??0)>=prev.xp);
+}
 // Game v0.6.354. All six available regions use the same growth step (8).
 // Use the active economy multiplier, not the species' region. Keep both
 // floors and the game's order of operations so boundary levels agree.
@@ -5514,8 +5518,8 @@ function pkcCandyPlan(mon, mult, threshold = 5000000) {
   return {big, rare, actions};
 }
 
-// Reserve single-type and manually pinned payments first. The remaining
-// bipartite flow has one source edge per monster and one sink edge per gem.
+// Reserve single-type and manually pinned payments first. Balances are signed
+// so an unavoidable shortfall is reported without changing a manual choice.
 function pkcPlanGems(rows, stock, locks = new Map()) {
   const plans = new Map(), totals = new Map(), free = new Map(), flexible = [];
   function available(key) {
@@ -5546,82 +5550,96 @@ function pkcPlanGems(rows, stock, locks = new Map()) {
       const n = i === 0 ? first : need - first;
       plan[key] = n;
       add(key, n);
-      free.set(key, Math.max(0, free.get(key) - n));
+      free.set(key, free.get(key) - n);
     });
   }
 
   if (flexible.length) {
-    const graph = [[], []], source = 0, sink = 1;
-    const vertex = () => graph.push([]) - 1;
-    function edge(from, to, cap) {
-      const f = {to, cap}, b = {to:from, cap:0};
-      f.rev = b;
-      b.rev = f;
-      graph[from].push(f);
-      graph[to].push(b);
-      return f;
+    // Group equal unordered pairs. Only the aggregate split affects stock.
+    // Each directed edge counts payments that can switch to its other type.
+    const nodes = new Map(), groups = [];
+    function node(key) {
+      if (!nodes.has(key)) nodes.set(key, {key, left:free.get(key), edges:new Map()});
+      return nodes.get(key);
     }
-    const gemNodes = new Map();
-    for (const [key, have] of free) {
-      const node = vertex();
-      gemNodes.set(key, node);
-      edge(node, sink, have);
-    }
-    // Try the most plentiful type first. Residual edges can move earlier
-    // allocations to another type whenever that enables a fuller solution.
     for (const row of flexible) {
-      const node = vertex();
-      edge(source, node, row.need);
-      row.order = [...row.keys].sort((a, b) => free.get(b) - free.get(a));
-      row.edges = row.order.map(key => edge(node, gemNodes.get(key), row.need));
-      let left = row.need;
-      for (const key of row.order) {
-        const count = Math.min(left, free.get(key));
-        free.set(key, free.get(key) - count);
-        left -= count;
+      const a = node(row.keys[0]), b = node(row.keys[1]);
+      if (!a.edges.has(b)) {
+        const group = {a, b, rows:[], need:0};
+        const ab = {from:a, to:b, group, paid:0};
+        const ba = {from:b, to:a, group, paid:0};
+        ab.rev = ba;
+        ba.rev = ab;
+        a.edges.set(b, ab);
+        b.edges.set(a, ba);
+        groups.push(group);
       }
+      const group = a.edges.get(b).group;
+      group.rows.push(row);
+      group.need += row.need;
     }
-    const level = new Int32Array(graph.length), cursor = new Int32Array(graph.length);
-    function bfs() {
-      level.fill(-1);
-      level[source] = 0;
-      const q = [source];
-      for (let i = 0; i < q.length; i++) {
-        const from = q[i];
-        for (const {to, cap} of graph[from]) {
-          if (!cap || level[to] !== -1) continue;
-          level[to] = level[from] + 1;
-          q.push(to);
+    for (const {a, b, need} of groups) {
+      const toA = Math.floor(need / 2) + (need % 2 && a.left >= b.left ? 1 : 0);
+      a.edges.get(b).paid = toA;
+      b.edges.get(a).paid = need - toA;
+      a.left -= toA;
+      b.left -= need - toA;
+    }
+
+    // A path from a depleted gem to a fuller one changes only its endpoints.
+    // Moving one payment improves the sum of squared balances exactly when
+    // they differ by at least two. Every other allocation decomposes into such
+    // paths and cycles, so no improving path means a global integer optimum.
+    // In particular no negative balance can reach a positive one, which
+    // guarantees minimum total shortage even for an infeasible batch.
+    const queue = [];
+    let pass = 0;
+    function balance(start) {
+      start.seen = ++pass;
+      queue.length = 0;
+      queue.push(start);
+      let end = start;
+      for (let i = 0; i < queue.length; i++) {
+        for (const edge of queue[i].edges.values()) {
+          const next = edge.to;
+          if (!edge.paid || next.seen === pass) continue;
+          next.seen = pass;
+          next.via = edge;
+          queue.push(next);
+          if (next.left > end.left) end = next;
         }
       }
-      return level[sink] !== -1;
-    }
-    function send(from, limit) {
-      if (from === sink) return limit;
-      for (; cursor[from] < graph[from].length; cursor[from]++) {
-        const e = graph[from][cursor[from]];
-        if (!e.cap || level[e.to] !== level[from] + 1) continue;
-        const pushed = send(e.to, Math.min(limit, e.cap));
-        if (pushed) {
-          e.cap -= pushed;
-          e.rev.cap += pushed;
-          return pushed;
-        }
+      let shift = Math.floor((end.left - start.left) / 2);
+      if (!shift) return false;
+      for (let n = end; n !== start; n = n.via.from) shift = Math.min(shift, n.via.paid);
+      for (let n = end; n !== start; n = n.via.from) {
+        n.via.paid -= shift;
+        n.via.rev.paid += shift;
       }
-      return 0;
+      start.left += shift;
+      end.left -= shift;
+      return true;
     }
-    while (bfs()) {
-      cursor.fill(0);
-      while (send(source, Infinity)) { /* Finish this level graph. */ }
-    }
-    for (const {order, plan, need, edges} of flexible) {
-      // Unmatched demand stays visible as a shortfall, never a partial plan.
-      const unpaid = need - edges[0].rev.cap - edges[1].rev.cap;
-      for (let i = 0; i < order.length; i++) {
-        const n = edges[i].rev.cap + (i === 0 ? unpaid : 0);
-        plan[order[i]] = n;
-        add(order[i], n);
+    let changed;
+    do {
+      changed = false;
+      for (const n of nodes.values()) if (balance(n)) changed = true;
+    } while (changed);
+
+    // Proportional cumulative rounding alternates odd extras and preserves
+    // the exact aggregate, including when the listed type order is reversed.
+    for (const {a, b, need, rows:members} of groups) {
+      const primary = a.edges.get(b).paid;
+      let requested = 0, assigned = 0;
+      for (const {need:n, plan} of members) {
+        requested += n;
+        const next = Math.round(requested * primary / need);
+        plan[a.key] = next - assigned;
+        plan[b.key] = n - plan[a.key];
+        assigned = next;
       }
+      add(a.key, primary);
+      add(b.key, need - primary);
     }
   }
   const missing = new Map();
@@ -5630,6 +5648,478 @@ function pkcPlanGems(rows, stock, locks = new Map()) {
     if (gap > 0) missing.set(key, gap);
   }
   return {ok:!missing.size, plans, totals:Object.fromEntries(totals), missing:Object.fromEntries(missing)};
+}
+
+// Static evolution facts for v0.6.354. The MIT helper's battle table supplies
+// the ordinary pairs and Mega IDs. Thresholds and conditions are game facts.
+// A number is a level, a string is an item. form marks variable outcomes,
+// not a choice of form. Availability, rank locks and ownership are separate.
+// 137, 233 and 474 share a family only. Two Vivillon forms cannot evolve from 665.
+const PKC_EVO_EDGES = [
+  [1,2,16],[2,3,32],[4,5,16],[5,6,36],[7,8,16],
+  [8,9,36],[10,11,7],[11,12,10],[13,14,7],[14,15,10],
+  [16,17,18],[17,18,36],[19,20,20],[21,22,20],[23,24,22],
+  [25,26,"thunder-stone"],[27,28,22],[29,30,16],[30,31,"moon-stone"],[32,33,16],
+  [33,34,"moon-stone"],[35,36,"moon-stone"],[37,38,"fire-stone"],[39,40,"moon-stone"],[41,42,22],
+  [42,169,"soothe-bell"],[43,44,21],[44,45,"leaf-stone"],[44,182,"sun-stone"],[46,47,24],
+  [48,49,31],[50,51,26],[52,53,28],[54,55,33],[56,57,28],
+  [58,59,"fire-stone"],[60,61,25],[61,62,"water-stone"],[61,186,"kings-rock"],[63,64,16],
+  [64,65,"link-cable"],[66,67,28],[67,68,"link-cable"],[69,70,21],[70,71,"leaf-stone"],
+  [72,73,30],[74,75,25],[75,76,"link-cable"],[77,78,40],[79,80,37],
+  [79,199,"kings-rock"],[81,82,30],[82,462,"thunder-stone"],[84,85,31],[86,87,34],
+  [88,89,38],[90,91,"water-stone"],[92,93,25],[93,94,"link-cable"],[95,208,"metal-coat"],
+  [96,97,26],[98,99,28],[100,101,30],[102,103,"leaf-stone"],[104,105,28],
+  [108,463,33],[109,110,35],[111,112,42],[112,464,"protector"],[113,242,"soothe-bell"],
+  [114,465,33],[116,117,32],[117,230,"dragon-scale"],[118,119,33],[120,121,"water-stone"],
+  [123,212,"metal-coat"],[125,466,"electirizer"],[126,467,"magmarizer"],[129,130,20],[133,134,"water-stone"],
+  [133,135,"thunder-stone"],[133,136,"fire-stone"],[133,196,"soothe-bell",{"time":"day"}],[133,197,"soothe-bell",{"time":"night"}],[133,470,"leaf-stone"],
+  [133,471,"ice-stone"],[133,700,"shiny-stone"],[138,139,40],[140,141,40],[147,148,30],
+  [148,149,55],[152,153,16],[153,154,32],[155,156,14],[156,157,36],
+  [158,159,18],[159,160,30],[161,162,15],[163,164,20],[165,166,18],
+  [167,168,22],[170,171,27],[172,25,"soothe-bell"],[173,35,"soothe-bell"],[174,39,"soothe-bell"],
+  [175,176,"soothe-bell"],[176,468,"shiny-stone"],[177,178,25],[179,180,15],[180,181,30],
+  [183,184,18],[187,188,18],[188,189,27],[190,424,32],[191,192,"sun-stone"],
+  [193,469,33],[194,195,20],[198,430,"dusk-stone"],[200,429,"dusk-stone"],[204,205,31],
+  [207,472,"razor-fang",{"time":"night"}],[209,210,23],[215,461,"razor-claw",{"time":"night"}],[216,217,30],[218,219,38],
+  [220,221,33],[221,473,40],[223,224,25],[228,229,24],[231,232,25],
+  [236,106,20],[236,107,20],[236,237,20],[238,124,30],[239,125,30],
+  [240,126,30],[246,247,30],[247,248,55],[252,253,16],[253,254,36],
+  [255,256,16],[256,257,36],[258,259,16],[259,260,36],[261,262,18],
+  [263,264,20],[265,266,7],[265,268,7],[266,267,10],[268,269,10],
+  [270,271,14],[271,272,"water-stone"],[273,274,14],[274,275,"leaf-stone"],[276,277,22],
+  [278,279,25],[280,281,20],[281,282,30],[281,475,"dawn-stone"],[283,284,22],
+  [285,286,23],[287,288,18],[288,289,36],[290,291,20],[290,292,"shed-shell"],
+  [293,294,20],[294,295,40],[296,297,24],[298,183,"soothe-bell"],[299,476,"thunder-stone"],
+  [300,301,"moon-stone"],[304,305,32],[305,306,42],[307,308,37],[309,310,26],
+  [315,407,"shiny-stone"],[316,317,26],[318,319,30],[320,321,40],[322,323,33],
+  [325,326,32],[328,329,35],[329,330,45],[331,332,32],[333,334,35],
+  [339,340,30],[341,342,30],[343,344,36],[345,346,40],[347,348,40],
+  [349,350,"prism-scale"],[353,354,37],[355,356,37],[356,477,"reaper-cloth"],[360,202,15],
+  [361,362,42],[361,478,"dawn-stone"],[363,364,32],[364,365,44],[366,367,"deep-sea-tooth"],
+  [366,368,"deep-sea-scale"],[371,372,30],[372,373,50],[374,375,20],[375,376,45],
+  [387,388,18],[388,389,32],[390,391,14],[391,392,36],[393,394,16],
+  [394,395,36],[396,397,14],[397,398,34],[399,400,15],[401,402,10],
+  [403,404,15],[404,405,30],[406,315,"soothe-bell",{"time":"day"}],[408,409,30],[410,411,30],
+  [412,413,20,{"time":"day"}],[412,414,20,{"time":"night"}],[415,416,21],[418,419,26],[420,421,25],
+  [422,423,30],[425,426,28],[427,428,"soothe-bell"],[431,432,38],[433,358,"soothe-bell",{"time":"night"}],
+  [434,435,34],[436,437,33],[438,185,17],[439,122,18],[440,113,"oval-stone",{"time":"day"}],
+  [443,444,24],[444,445,48],[446,143,"soothe-bell"],[447,448,"soothe-bell",{"time":"day"}],[449,450,34],
+  [451,452,40],[453,454,37],[456,457,31],[458,226,1,{"party":223}],[459,460,40],
+  [495,496,17],[496,497,36],[498,499,17],[499,500,36],[501,502,17],
+  [502,503,36],[504,505,20],[506,507,16],[507,508,32],[509,510,20],
+  [511,512,"leaf-stone"],[513,514,"fire-stone"],[515,516,"water-stone"],[517,518,"moon-stone"],[519,520,21],
+  [520,521,32,{"form":true}],[520,52101,32,{"form":true}],[522,523,27],[524,525,25],[525,526,"link-cable"],
+  [527,528,"soothe-bell"],[529,530,31],[532,533,25],[533,534,"link-cable"],[535,536,25],
+  [536,537,36],[540,541,20],[541,542,"soothe-bell"],[543,544,22],[544,545,30],
+  [546,547,"sun-stone"],[548,549,"sun-stone"],[551,552,29],[552,553,40],[554,555,35],
+  [557,558,34],[559,560,39],[562,563,34],[564,565,37],[566,567,37],
+  [568,569,36],[570,571,30],[572,573,"shiny-stone"],[574,575,32],[575,576,41],
+  [577,578,32],[578,579,41],[580,581,35],[582,583,35],[583,584,47],
+  [585,586,34],[588,589,1,{"party":616}],[590,591,39],[592,593,40],[595,596,36],
+  [597,598,40],[599,600,38],[600,601,49],[602,603,39],[603,604,"thunder-stone"],
+  [605,606,42],[607,608,41],[608,609,"dusk-stone"],[610,611,38],[611,612,48],
+  [613,614,37],[616,617,1,{"party":588}],[619,620,50],[622,623,43],[624,625,52],
+  [627,628,54],[629,630,54],[633,634,50],[634,635,64],[636,637,59],
+  [650,651,16],[651,652,36],[653,654,16],[654,655,36],[656,657,16],
+  [657,658,36],[659,660,20],[661,662,17],[662,663,35],[664,665,9],
+  [665,666,12,{"form":true,"zone":"eu"}],[665,66602,12,{"form":true,"zone":"eu"}],[665,66609,12,{"form":true,"zone":"eu"}],[665,66603,12,{"form":true,"zone":"cn"}],[665,66616,12,{"form":true,"zone":"cn"}],
+  [665,66605,12,{"form":true,"zone":"cn"}],[665,66619,12,{"form":true,"zone":"cn"}],[665,66615,12,{"form":true,"zone":"cn"}],[665,66608,12,{"form":true,"zone":"cn"}],[665,66610,12,{"form":true,"zone":"east"}],
+  [665,66612,12,{"form":true,"zone":"east"}],[665,66614,12,{"form":true,"zone":"east"}],[665,66606,12,{"form":true,"zone":"am"}],[665,66618,12,{"form":true,"zone":"am"}],[665,66607,12,{"form":true,"zone":"am"}],
+  [665,66601,12,{"form":true,"zone":"sea"}],[665,66611,12,{"form":true,"zone":"sea"}],[665,66617,12,{"form":true,"zone":"sea"}],[667,668,35,{"form":true}],[667,66801,35,{"form":true}],
+  [669,670,19],[670,671,"shiny-stone"],[672,673,32],[674,675,32,{"time":"night"}],[677,678,25],
+  [677,67801,25],[679,680,35],[680,681,"dusk-stone"],[680,68101,"dawn-stone"],[682,683,"sachet"],
+  [684,685,"whipped-dream"],[686,687,30,{"flip":true}],[688,689,39],[690,691,48],[692,693,37],
+  [694,695,"sun-stone"],[696,697,39,{"time":"day"}],[698,699,39,{"time":"night"}],[704,705,40],[705,706,50,{"weather":["rain","storm","fog"]}],
+  [708,709,"link-cable"],[710,711,"link-cable"],[712,713,37],[714,715,48],[41201,41301,20,{"time":"day"}],
+  [41201,414,20,{"time":"night"}],[41202,41302,20,{"time":"day"}],[41202,414,20,{"time":"night"}],[42201,42301,30],[58501,58601,34],
+  [58502,58602,34],[58503,58603,34],[59201,59301,40],[66901,67001,19],[66902,67002,19],
+  [66903,67003,19],[66904,67004,19],[67001,67101,"shiny-stone"],[67002,67102,"shiny-stone"],[67003,67103,"shiny-stone"],
+  [67004,67104,"shiny-stone"],[71001,71101,"link-cable"],[71002,71102,"link-cable"],[71003,71103,"link-cable"],
+].map(([from,to,trigger,conditions]) => Object.freeze({
+  from,to,...(typeof trigger === "number" ? {level:trigger} : {level:null,item:trigger}),...conditions
+}));
+const pkcEvoOptions = (() => {
+  const byId = new Map();
+  for (const edge of PKC_EVO_EDGES) {
+    if (!byId.has(edge.from)) byId.set(edge.from,[]);
+    byId.get(edge.from).push(edge);
+  }
+  for (const options of byId.values()) Object.freeze(options);
+  const empty = Object.freeze([]);
+  return id => byId.get(Number(id)) || empty;
+})();
+
+// Base ID to Mega or Primal forms. The special IDs have no regular Mega stone.
+const PKC_MEGA_BY_BASE = {
+  3:[70031],6:[70061,70062],9:[70091],15:[70151],18:[70181],65:[70651],
+  80:[70801],94:[70941],115:[71151],127:[71271],130:[71301],142:[71421],
+  150:[71501,71502],181:[71811],208:[72081],212:[72121],214:[72141],229:[72291],
+  248:[72481],254:[72541],257:[72571],260:[72601],282:[72821],302:[73021],
+  303:[73031],306:[73061],308:[73081],310:[73101],319:[73191],323:[73231],
+  334:[73341],354:[73541],359:[73591],362:[73621],373:[73731],376:[73761],
+  380:[73801],381:[73811],382:[73821],383:[73831],384:[73841],428:[74281],
+  445:[74451],448:[74481],460:[74601],475:[74751],531:[75311],719:[77191],
+};
+const PKC_MEGA_SPECIAL_IDS = new Set([71501,71502,73801,73811,73821,73831,73841,77191]);
+
+// Availability checks for ordinary evolution. Counts are read anew before
+// each decision. Trade, nursery and expedition specimens still occupy slots.
+const pkcEvoFamilyTree = (() => {
+  const parent = new Map(), kids = new Map(), megas = new Set();
+  function attach(from, to) {
+    // Only the first incoming edge owns a shared family slot (e.g. #414).
+    if (parent.has(to)) return;
+    parent.set(to,from);
+    if (!kids.has(from)) kids.set(from,[]);
+    kids.get(from).push(to);
+  }
+  for (const edge of PKC_EVO_EDGES) {
+    // Alternate generated forms are not additional selectable family slots.
+    if (!edge.form || edge.to < 1000) attach(edge.from,edge.to);
+  }
+  for (const [base,ids] of Object.entries(PKC_MEGA_BY_BASE)) {
+    for (const id of ids) {
+      if (PKC_MEGA_SPECIAL_IDS.has(id)) continue;
+      attach(+base,id);
+      megas.add(id);
+    }
+  }
+  return {parent,kids,megas};
+})();
+
+function pkcEvoBlock(edge,row,save) {
+  if (!edge || !row || row.id!==edge.from || !Array.isArray(save?.mons) ||
+      !pkcEvoOptions(edge.from).some(e=>e.to===edge.to)) return "无法核实进化路线";
+  const uid=String(row.uid), shiny=!!row.shiny;
+  const original=save.mons.find(m=>String(m?.uid)===uid);
+  if (!original || original.lent || uid.startsWith("f:")) return "精灵外出或不可操作";
+  if (original.rank>0 || row.rank>0) return "升阶后不能再普通进化";
+  if (!!original.shiny!==shiny) return "精灵色别已变化";
+  const {parent,kids,megas}=pkcEvoFamilyTree;
+  const regions=["kanto","johto","hoenn","sinnoh","unova","kalos"];
+  const names=["关都","城都","丰缘","神奥","合众","卡洛斯"];
+  const normalize=reg=>reg==="kanto2"?"johto":reg;
+  const adv=save.adv||{};
+  const open=new Set(["kanto",normalize(save.link?.to)]);
+  if (Array.isArray(save.travel?.to)) save.travel.to.forEach(reg=>open.add(normalize(reg)));
+  else [0,14,31,48,66,84].forEach((ch,i)=>{ if (adv.unlocked>=ch) open.add(regions[i]); });
+  function regionOf(id) {
+    const num=id>=10000?Math.floor(id/100):id;
+    return num<=151?0:num<=251?1:num<=386?2:num<=493?3:num<=649?4:5;
+  }
+  const reached=id=>megas.has(id)?open.has("kalos"):open.has(regions[regionOf(id)]);
+  if (!reached(edge.to)) return "尚未解锁"+names[regionOf(edge.to)]+"地区";
+  const separate=reg=>!!save.link?.to && normalize(reg)===normalize(save.link.to);
+  const side=separate(original.reg);
+  if (save.link?.side && (save.link.side==="to")!==side) return "请切回精灵所在地区";
+  if (edge.flip) return "需在精灵详情手动翻转进化";
+  // #290 -> #291 only awards one shed-shell. It never spends one.
+  if (edge.time) {
+    const hour=new Date().getHours();
+    const night=(hour<8 || hour>=20) && !(adv.chapter===0 && !(adv.unlocked>0));
+    if ((edge.time==="night")!==night) return edge.time==="night"?"仅夜间可进化":"仅白天可进化";
+  }
+  if (edge.weather && !edge.weather.includes(adv.nodes?.[adv.node]?.weather)) {
+    return "需雨、雷暴或雾，当前天气未确认，请手动进化";
+  }
+  const team=save.team||[], events=save.eventTeams||{};
+  if (edge.party) {
+    const planned=adv.league?.team || events[adv.event?.id] ||
+      events["league:"+adv.league?.reg] || events["zone:"+adv.zone?.id] || [];
+    const ids=new Set([...team,...(save.road||[]),...planned].map(String));
+    if (!save.mons.some(m=>m?.id===edge.party && ids.has(String(m.uid))))
+      return "队伍中需有 #"+edge.party+"，请手动上阵后刷新";
+  }
+  const others=[];
+  function include(mon) {
+    if (mon && !mon.lent && String(mon.uid)!==uid && !!mon.shiny===shiny && separate(mon.reg)===side)
+      others.push(mon);
+  }
+  save.mons.forEach(include);
+  for (const entry of save.pension?.mons||[]) include(entry?.mon);
+  for (const slot of save.under?.slots||[]) (slot?.mons||[]).forEach(include);
+  include(save.tradeIn?.mon);
+  include(save.tradeOut?.mon);
+  for (const entry of save.worldOuts||[]) include(entry?.mon);
+  for (const entry of save.mktOut||[]) include(entry?.mon);
+  const counts=new Map();
+  for (const m of others) counts.set(m.id,(counts.get(m.id)||0)+1);
+  function room(id) {
+    if (!counts.has(id)) return true;
+    // A ranked copy cannot fill an unowned ordinary child.
+    if (others.every(m=>m.id!==id || m.rank>0) &&
+        pkcEvoOptions(id).some(e=>(!e.form||e.to<1000) && reached(e.to) && !counts.has(e.to))) return true;
+    const path=new Set([id]);
+    let root=id;
+    while (parent.has(root)) { root=parent.get(root);path.add(root); }
+    let first=root;
+    while (!reached(first) && kids.get(first)?.length===1) first=kids.get(first)[0];
+    // Unused child slots absorb unevolved copies. A new copy must fit at its
+    // own node and every ancestor. +1 base does not enlarge the final slot.
+    let fits=true;
+    function seats(node) {
+      let available=Number(reached(node)||counts.has(node))-(counts.get(node)||0);
+      if (node===first && (shiny||save.keepDup?.[root])) available++;
+      for (const child of kids.get(node)||[]) available+=seats(child);
+      if (path.has(node) && available<=0) fits=false;
+      return Math.max(0,available);
+    }
+    seats(root);
+    return fits;
+  }
+  if (!room(edge.to)) {
+    const regularMega=(kids.get(edge.to)||[]).some(id=>megas.has(id));
+    if (regularMega && !open.has("kalos")) return "已持有同色形态，尚未解锁卡洛斯的 Mega 名额";
+    return "同色家族进化名额已满";
+  }
+  if (edge.form) {
+    // Generated outcomes are not a branch picker. Even a fallback to the
+    // default form may roll again when the game actually applies it.
+    const zone=save.vivz?.z;
+    if (edge.zone && (!zone || zone!==edge.zone || !save.vivz?.at ||
+        Date.now()-save.vivz.at>=30*86400000)) return "地区花纹无法确认，请手动进化";
+    const variable=pkcEvoOptions(edge.from).some(e=>e.to!==edge.to && (!e.zone || e.zone===zone) && room(e.to));
+    if (variable || edge.to<1000) return "游戏自动决定形态，请手动进化";
+  }
+  const inSlot=others.filter(m=>m.id===edge.to);
+  for (const roster of [team,save.link?.stash?.team,...Object.values(events)]) {
+    if (!Array.isArray(roster)) continue;
+    const members=new Set(roster.map(String));
+    if (members.has(uid) && inSlot.some(m=>members.has(String(m.uid))))
+      return "同队已有同色目标形态，请先移出其中一只";
+  }
+  return "";
+}
+
+// Only one-at-a-time evolution items sold for ordinary in-game money in
+// v0.6.354. No candy, event, tower, exchange or premium shop entries.
+const pkcEvoShop = new Map([
+  ["fire-stone","火之石"], ["water-stone","水之石"], ["thunder-stone","雷之石"],
+  ["leaf-stone","叶之石"], ["moon-stone","月之石"], ["sun-stone","日之石","johto"],
+  ["shiny-stone","光之石","sinnoh"], ["dusk-stone","暗之石","sinnoh"],
+  ["dawn-stone","觉醒之石","sinnoh"], ["ice-stone","冰之石","sinnoh"]
+].map(([id,name,region])=>[id,{name,price:100000,region}]).concat([
+  ["link-cable","联系绳"], ["soothe-bell","安抚之铃"], ["kings-rock","王者之证"],
+  ["metal-coat","金属膜"], ["dragon-scale","龙之鳞片"], ["prism-scale","美丽鳞片"],
+  ["deep-sea-tooth","深海之牙"], ["deep-sea-scale","深海鳞片"], ["oval-stone","浑圆之石"],
+  ["protector","护具"], ["electirizer","电力增幅器"], ["magmarizer","熔岩增幅器"],
+  ["reaper-cloth","灵界之布"], ["razor-claw","锐利之爪"], ["razor-fang","锐利之牙"],
+  ["sachet","香袋"], ["whipped-dream","泡沫奶油"]
+].map(([id,name])=>[id,{name,price:500000,once:id!=="link-cable"}])));
+
+function pkcShopQuote(items,save) {
+  const buy={},prices={},adv=save?.adv;
+  const valid=n=>Number.isSafeInteger(n)&&n>=0;
+  const balance=valid(save?.money)?save.money:0;
+  let total=0,reason="";
+  for(const [id,need] of items instanceof Map ? items : Object.entries(items||{})) {
+    const have=save?.items?.[id]??0;
+    if(!valid(need)||!valid(have)) { reason||="进化道具数量异常";continue; }
+    if(need<=have) continue;
+    const item=pkcEvoShop.get(id);
+    if(!item) { reason||="普通商店不出售此进化道具";continue; }
+    const n=need-have;
+    if(!Number.isSafeInteger(total+n*item.price)) { reason||="进化道具金额异常";continue; }
+    buy[id]=n;
+    prices[id]=item.price;
+    total+=n*item.price;
+    if(!save?.items) reason||="无法核对当前背包";
+    else if(item.once&&!adv?.gifts?.[id]) reason||=item.name+" 尚未解锁购买，请先在游戏中获得一次";
+    else if(item.region) {
+      const johto=item.region==="johto";
+      const unlocked=adv?.unlocked>=(johto?14:48);
+      const open=save.travel?.to?.some(r=>r===item.region || (johto&&r==="kanto2"));
+      if(!unlocked||!open) reason||=item.name+" 需要先解锁"+(johto?"城都":"神奥")+"地区";
+    }
+  }
+  if(total&&!valid(save?.money)) reason||="无法核对游戏金币余额";
+  if(total>balance) reason||="游戏金币不足，还差 "+(total-balance).toLocaleString("zh-CN")+" ₽";
+  return {buy,prices,total,balance,reason};
+}
+
+async function pkcBuyEvolutionItems({doc,win,guard,live,shop,items,progress}) {
+  const must=(ok,msg)=>{if(!ok) throw Error(msg);};
+  const modal="#modal-root.open, #evt-pick.open, .mvd-root:not(.out), .gd-fx";
+  const on=name=>!!doc.querySelector("#screen-"+name+".active");
+  const usable=el=>el?.isConnected&&!el.disabled&&!el.closest('[hidden], .locked, [aria-disabled="true"]');
+  const ready=()=>{guard();must(!doc.hidden&&!doc.querySelector(modal),"请保持游戏在前台并关闭其他弹窗");};
+  const mode=name=>doc.querySelector('#screen-shop.active #shop-grid .sh-tabs button[data-sh-mode="'+name+'"]');
+  const go=name=>doc.querySelector('#tabs [data-screen="'+name+'"]');
+  const matches=(a,b)=>a&&b&&Object.keys(a).length===Object.keys(b).length&&
+    Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&a[k]===b[k]);
+  ready();
+  const first=pkcShopQuote(items,live());
+  must(!first.reason,first.reason);
+  must(shop&&!shop.reason&&shop.total===first.total&&matches(shop.buy,first.buy)&&matches(shop.prices,first.prices),
+    "进化道具或价格变化，请重新确认");
+  if(!first.total) return;
+  const fromTeam=on("team"), y=win.scrollY;
+  must((fromTeam&&usable(go("team"))&&usable(go("shop")))||on("shop"),"请先打开队伍 / 电脑页面");
+  let restoreSell=false,done=0,remaining=first.total;
+  const count=Object.values(first.buy).reduce((a,b)=>a+b,0);
+  const pause=()=>new Promise(resolve=>win.setTimeout(resolve,30));
+  function amount(el,money) {
+    const s=el?.textContent?.trim()||"";
+    if(money&&!s.endsWith("₽")) return -1;
+    const digits=money?s.slice(0,-1).trim():s;
+    if(!/^(?:\d+|\d{1,3}([.,\u00a0\u202f ])\d{3}(?:\1\d{3})*)$/.test(digits))return -1;
+    return Number(digits.replace(/\D/g,""));
+  }
+  function listing(id,have) {
+    const name=pkcEvoShop.get(id).name;
+    const grid=doc.querySelector("#screen-shop.active #shop-grid:not(.sh-selling)");
+    must(grid&&mode("buy")?.classList.contains("on"),"已离开普通商店购买页");
+    const cards=grid.querySelectorAll('.sh-counter .sh-grid .sh-item[data-id="'+id+'"]');
+    const card=cards[0],btn=card?.querySelector(".sh-bottom > button.btn.primary.buy");
+    must(cards.length===1&&card.dataset.id===id&&!card.classList.contains("sh-sell")&&
+      !card.querySelector(".sh-buy, .sh-find, .mult, .seg, .sh-qty, .sell")&&
+      card.querySelectorAll("button.buy").length===1&&usable(btn)&&!btn.closest("form, a[href]")&&
+      (!btn.checkVisibility||btn.checkVisibility({visibilityProperty:true})),name+" 没有可用的单件购买按钮");
+    must(amount(btn,true)===first.prices[id],name+" 的价格或货币有变化");
+    must(amount(card.querySelector(".sh-owned b"),false)===have,name+" 库存与商店不符");
+    return btn;
+  }
+  function check() {
+    ready();
+    const save=live(),q=pkcShopQuote(items,save);
+    must(!q.reason,q.reason);
+    must(q.total===remaining&&matches(q.buy,first.buy),"进化道具库存变化，请重新确认");
+    return save;
+  }
+  try {
+    if(fromTeam) { go("shop").click();await pause(); }
+    ready();
+    must(on("shop"),"未能进入游戏普通商店");
+    if(mode("sell")?.classList.contains("on")) {
+      must(usable(mode("buy")),"无法切换到购买页");
+      restoreSell=true;
+      mode("buy").click();
+      await pause();
+    }
+    // Check every required listing before the first purchase.
+    const before=check();
+    for(const id of Object.keys(first.buy)) listing(id,before.items[id]??0);
+    for(const [id,n] of Object.entries(first.buy)) {
+      const label="补购 · "+pkcEvoShop.get(id).name,unit=first.prices[id];
+      for(let i=0;i<n;i++) {
+        progress?.(done,count,label,0);
+        const save=check(),money=save.money,have=save.items[id]??0;
+        listing(id,have).click();
+        // The game's own purchase handler synchronously increments the bag
+        // and debits the active wallet. Never retry an uncertain purchase.
+        const after=live();
+        must(after?.items?.[id]===have+1&&after.money===money-unit,
+          "未能核实 "+pkcEvoShop.get(id).name+" 的入包或扣款，已停止，请检查背包");
+        if(--first.buy[id]===0) delete first.buy[id];
+        remaining-=unit;
+        progress?.(++done,count,label,0);
+        await pause();
+      }
+    }
+    check();
+  } finally {
+    // Restore only our own navigation. Never redirect someone who left the shop.
+    if(!doc.hidden&&on("shop")&&!doc.querySelector(modal)) {
+      if(restoreSell&&mode("buy")?.classList.contains("on")&&usable(mode("sell"))) mode("sell").click();
+      if(fromTeam&&on("shop")&&usable(go("team"))) go("team").click();
+      if(on(fromTeam?"team":"shop")&&Number.isFinite(y)) win.scrollTo?.({top:y,behavior:"instant"});
+    }
+  }
+  ready();
+  must(on(fromTeam?"team":"shop"),"商店已补购，请返回队伍 / 电脑页面再试");
+}
+
+// A collection target is an actual species/form ID and a colour. Ordinary
+// paths end at a leaf. A missing Mega can reserve one extra leaf of its own.
+function pkcCollectionSnapshot(meta,gd,mods,owned,nameOf,dexOf,prefer=new Map()) {
+  const save=meta.save;
+  const raw=pkcTrainSnapshot(meta,gd,mods,owned,nameOf,dexOf,true);
+  const all=raw.rows, rows=new Map(), slots=new Map(), chosen=new Map(), assigned=new Map();
+  const manual=[], paths=new Map();
+  const name=id=>String(nameOf(id)||gd.getSpecies(id)?.nameZh||"#"+id);
+  const full=r=>r.rank===5&&r.level===100;
+  const leafPaths=id=>{
+    if(paths.has(id))return paths.get(id);
+    const opts=pkcEvoOptions(id);
+    const list=opts.length ? opts.flatMap(e=>leafPaths(e.to).map(route=>[e,...route])) : [[]];
+    paths.set(id,list);
+    return list;
+  };
+  let locked=0;
+  for(const r of all.values()){
+    // A ranked intermediate can no longer become a final form.
+    if(r.rank>0 && pkcEvoOptions(r.id).length){locked++;continue;}
+    for(const path of leafPaths(r.id)){
+      const finalId=path.at(-1)?.to??r.id;
+      let reason=r.reason;
+      const route=path.map(e=>{
+        if(!reason) reason=pkcEvoBlock(e,{...r,id:e.from},save)||"";
+        const branchIds=pkcEvoOptions(e.from).filter(b=>b.level && b.level===e.level && !b.form)
+          .map(b=>({to:b.to,name:name(b.to)}));
+        return {...e,targetName:name(e.to),branchIds};
+      });
+      const unavailable=route.some(e=>e.item && !(save.items?.[e.item]>0) && pkcShopQuote({[e.item]:1},save).reason);
+      for(const goalId of [finalId,...(PKC_MEGA_BY_BASE[finalId]||[])]){
+        const key=Number(r.shiny)+"-"+goalId;
+        if(!slots.has(key))slots.set(key,{key,goalId,megaPrep:goalId!==finalId,choices:[]});
+        slots.get(key).choices.push({r,route,reason,finalId,goalId,unavailable});
+      }
+    }
+  }
+  // Reserve actual specimens first, even if away. A completed ordinary form
+  // cannot fill both the ordinary and the as-yet unmade Mega slot.
+  const byPriority=(a,b)=>Number(full(b.r))-Number(full(a.r)) ||
+    Number(!!a.reason)-Number(!!b.reason)||Number(a.unavailable)-Number(b.unavailable)||
+    a.route.length-b.route.length||b.r.rank-a.r.rank||
+    Number(prefer.get(b.r.uid)===b.goalId)-Number(prefer.get(a.r.uid)===a.goalId)||b.r.level-a.r.level||b.r.xp-a.r.xp;
+  function take(slot,c) {
+    chosen.set(slot.key,c);
+    assigned.set(c.r.uid,slot);
+  }
+  const open=[];
+  for(const slot of slots.values()){
+    slot.choices.sort(byPriority);
+    const exact=slot.choices.find(c=>c.r.id===slot.goalId);
+    if(exact)take(slot,exact);
+    else open.push(slot);
+  }
+  // Constrained branches first. Reassign a flexible donor only when otherwise
+  // a target would be left empty. Never displace a real, matching specimen.
+  const fit=(slot,allowBlocked,seen=new Set())=>{
+    if(seen.has(slot))return false;
+    seen.add(slot);
+    for(const swap of [false,true])for(const c of slot.choices){
+      if(!allowBlocked && c.reason && !full(c.r))continue;
+      const previous=assigned.get(c.r.uid);
+      if(!swap && previous || swap && (!previous || previous.goalId===c.r.id))continue;
+      if(previous && !fit(previous,allowBlocked,seen))continue;
+      take(slot,c);
+      return true;
+    }
+    return false;
+  };
+  const feasible=s=>s.choices.some(c=>!c.reason&&!c.unavailable);
+  for(const s of open)s.ready=feasible(s);
+  open.sort((a,b)=>Number(a.megaPrep)-Number(b.megaPrep)||Number(b.ready)-Number(a.ready)||
+    a.choices.length-b.choices.length||a.goalId-b.goalId);
+  for(const s of open)fit(s,false);
+  for(const s of open)if(!chosen.has(s.key))fit(s,true);
+  for(const {r,route,finalId,goalId,reason} of chosen.values()){
+    const megaPrep=finalId!==goalId,goalName=name(goalId),finalName=name(finalId);
+    if(full(r)){
+      if(megaPrep)manual.push({uid:r.uid,shiny:r.shiny,label:r.label,goalName,goalId});
+      continue;
+    }
+    const sp=gd.getSpecies(finalId), types=pkcTypeKeys(sp),tier=sp?.tier;
+    const grade=tier===5?4:Math.min(3,tier);
+    const missing=!sp||!types.length||!Number.isInteger(grade)||grade<0;
+    rows.set(r.uid,{...r,route,finalId,finalName,goalId,goalName,megaPrep,
+      reason:reason||(missing?"缺少最终形态资料":""),
+      types,grade,keys:types.map(k=>k+":"+grade),
+      scores:raw.rateMon(sp,r.shiny),rarity:sp?.isLegOrMyth||sp?.legendary||sp?.mythical||tier>=3?3:tier});
+  }
+  const inventory={...save.items},wallet={...save,items:inventory};
+  return {...raw,rows,all,manual,locked,inventory,shopQuote:items=>pkcShopQuote(items,wallet)};
 }
 
 // Same-type rankings compare all species at level 100 without rank or taste.
@@ -5684,7 +6174,7 @@ function pkcTrainScores(gd, mods, save) {
     return cache.get(key);
   };
 }
-function pkcTrainSnapshot({save,isLive},gd,mods,owned,nameOf,dexOf) {
+function pkcTrainSnapshot({save,isLive},gd,mods,owned,nameOf,dexOf,includeFull=false) {
   if (!save?.mons || !gd?.getSpecies || !mods?.team_rec_core) throw Error("等待游戏数据载入，请稍后刷新列表");
   const core=mods.team_rec_core, rate=core.resolveRegionXpMult(save);
   const rateMon=pkcTrainScores(gd,mods,save);
@@ -5694,7 +6184,7 @@ function pkcTrainSnapshot({save,isLive},gd,mods,owned,nameOf,dexOf) {
   for (const m of owned(save)) {
     if (m.uid==null || m.lent || String(m.uid).startsWith("f:")) continue;
     const uid=String(m.uid),id=m.id,level=m.level,rank=m.rank??0,xp=m.xp??0,shiny=!!m.shiny;
-    if ((rank===5 && level===100) || rows.has(uid)) continue;
+    if ((!includeFull && rank===5 && level===100) || rows.has(uid)) continue;
     const sp=gd.getSpecies(id),types=pkcTypeKeys(sp);
     const tier=sp?.tier, grade=tier===5?4:Math.min(3,tier);
     const keys=types.map(t=>t+":"+grade);
@@ -5707,12 +6197,12 @@ function pkcTrainSnapshot({save,isLive},gd,mods,owned,nameOf,dexOf) {
     else if (!Number.isInteger(rank)||rank<0||rank>5||!Number.isInteger(level)||level<1||level>100) reason="等级数据异常";
     const num=sp?.num||id;
     const label=String(nameOf(id)||sp?.nameZh||"#"+id);
-    rows.set(uid,{uid,id,num,shiny,level,rank,xp,label,types,keys,grade,reason,
+    rows.set(uid,{uid,id,num,shiny,level,rank,xp,label,types,keys,grade,reason,reg:m.reg,
       dex:String(dexOf(id)), mult:rate, scores:rateMon(sp,shiny),fav:!!m.fav,team:save.team?.includes(m.uid),
       rarity:sp?.isLegOrMyth||sp?.legendary||sp?.mythical||tier>=3?3:tier,
       canEvolve:rank===0&&!!gd.evoTargets?.get(id)?.length});
   }
-  return {isLive,rows,stock:{...save.under?.gems},big:pkcCount(save.items?.["exp-candy-big"]),rare:pkcCount(save.items?.["rare-candy"])};
+  return {isLive,rows,rateMon,stock:{...save.under?.gems},big:pkcCount(save.items?.["exp-candy-big"]),rare:pkcCount(save.items?.["rare-candy"])};
 }
 function pkcTrainFilter(rows,filter,selected) {
   const {sort,type,prog,rare,shiny}=filter, q=filter.q.trim().toLowerCase().replace(/^#/,"");
@@ -5725,7 +6215,7 @@ function pkcTrainFilter(rows,filter,selected) {
        prog==="team"&&!row.team || prog==="fav"&&!row.fav) continue;
     if(type && !row.types.includes(type) || rare!=="" && row.rarity!==Number(rare) ||
        shiny!=="" && row.shiny!==(shiny==="yes"))continue;
-    if(q && ![row.label,row.dex,String(row.num),String(row.id)].some(v=>v.toLowerCase().includes(q)))continue;
+    if(q && ![row.label,row.dex,row.num,row.id,row.goalId,row.finalId,row.finalName,row.goalName,...(row.route||[]).map(e=>e.targetName)].some(v=>String(v??"").toLowerCase().includes(q)))continue;
     const list=type ? row.scores.filter(s=>s.type===type) : row.scores;
     result.push({...row,best:list.slice().sort((a,b)=>compare(a,b)||row.types.indexOf(a.type)-row.types.indexOf(b.type))[0]});
   }
@@ -5747,20 +6237,176 @@ function pkcTrainQuote(snap,selected,locks,threshold,withActions=false) {
   const gaps={...gems.missing};
   if(big>snap.big)gaps.big=big-snap.big;
   if(rare>snap.rare)gaps.rare=rare-snap.rare;
-  const signature=JSON.stringify(rows.map(r=>[r.uid,r.id,r.shiny,r.rank,r.level,r.xp,r.mult,r.big,r.rare,r.payments,r.threshold]));
-  return {rows,stones,big,rare,totals:gems.totals,gaps,signature,ok:!!rows.length&&snap.isLive&&!Object.keys(gaps).length};
+  const items={};
+  for(const row of rows)for(const e of row.route||[])if(e.item)items[e.item]=(items[e.item]||0)+1;
+  const shop=snap.shopQuote?.(items)??{buy:{},prices:{},total:0,reason:""};
+  const signature=JSON.stringify([rows.map(r=>[r.uid,r.id,r.shiny,r.rank,r.mult,r.payments,r.threshold,
+    r.goalId,r.route?.map(e=>[e.to,e.item]),...(snap.all?[]:[r.level,r.xp,r.big,r.rare])]),items,shop.buy,shop.prices,shop.total]);
+  return {rows,stones,big,rare,totals:gems.totals,gaps,signature,items,shop,ok:!!rows.length&&snap.isLive&&!shop.reason&&!Object.keys(gaps).length};
+}
+
+// Ordinary evolutions only. The caller owns a UID-verified card from the
+// training runner. A candy may have started an animation already (auto).
+async function pkcEvolveDom({doc,win,row,card,to,item=null,targetName,guard,live,auto=false,reopen,branchIds=[]}) {
+  const requireThat=(test,reason)=>{if(!test)throw new Error(row.label+" · "+reason);};
+  const cardSel="#modal-root.open .mon-modal .mon-card";
+  const normalize=value=>String(value??"").normalize("NFKC").replace(/\s+/g," ").trim();
+  const name=normalize(targetName);
+  const wait=()=>new Promise(resolve=>win.setTimeout(resolve,35));
+  const available=button=>button?.isConnected && !button.disabled && !button.closest("[hidden]") &&
+    button.getAttribute("aria-disabled")!=="true";
+  const imageID=node=>{
+    const src=node?.getAttribute("src")||"";
+    const hit=/^assets\/pokemon\/(?:art\/|anim\/)?(shiny\/)?(?:still\/)?(\d+)\.(?:png|gif|webp)(?:[?#]|$)/i.exec(src);
+    return hit && !!hit[1]===!!row.shiny ? Number(hit[2]) : 0;
+  };
+  let lastLevel=row.level,lastXp=row.xp??0,initiated=false;
+  const read=()=>{
+    guard();
+    requireThat(!doc.hidden,"请保持游戏在前台");
+    const save=live();
+    const mon=save.mons.find(m=>String(m?.uid)===row.uid);
+    // XP from an ongoing battle can arrive while the native evolution plays.
+    // Recheck the exact starting state before pressing any manual button.
+    const canGain=auto||initiated;
+    requireThat(mon && !mon.lent && !row.uid.startsWith("f:") && !mon.rank &&
+      !!mon.shiny===!!row.shiny && (mon.id===row.id||mon.id===to) &&
+      Number.isSafeInteger(mon.level) && mon.level<=100 && Number.isSafeInteger(mon.xp??0) && (mon.xp??0)>=0 &&
+      (mon.level===lastLevel && ((mon.xp??0)===lastXp || (canGain && (mon.xp??0)>lastXp)) ||
+        canGain && mon.level>lastLevel),"精灵、等级或形态已变化，请重新核对");
+    lastLevel=mon.level;lastXp=mon.xp??0;
+    return {mon,save,inventory:item?(save.items?.[item]??0):0};
+  };
+  const verify=(el,id,animated=false)=>{
+    const lv=Number(/\d+/.exec(el?.querySelector(".dc-facts .lvl")?.textContent||"")?.[0]);
+    requireThat(el && imageID(el.querySelector(".dc-hero .w img"))===id &&
+      !!el.querySelector(".dc-twait")===!!row.shiny && (animated||lv>=row.level&&lv<=lastLevel),
+      "无法核实进化详情卡");
+  };
+  requireThat(!row.rank && Number.isSafeInteger(to) && to>0 && to!==row.id &&
+    name && (!item || !auto),"进化目标或方式无效");
+  const candidates=pkcEvoOptions(row.id);
+  const initial=read();
+  const edge=candidates.find(e=>e.to===to && (item?e.item===item:!e.item && e.level>0 && lastLevel>=e.level));
+  requireThat(edge && !edge.flip,"不支持的普通进化方式或进化条件未满足");
+  verify(card,row.id,auto);
+  const sourceName=normalize(card.querySelector(".dc-head h2")?.textContent)||normalize(row.label);
+  let selected=false,observedFx=null,reopened=false;
+  function guaranteedBranch(save,alternative) {
+    // These are the three simultaneous, unconditioned multi-level routes
+    // in this build. A duplicate can leave only one eligible choice.
+    if (![236,265,677].includes(row.id) || alternative===to ||
+        !branchIds.some(b=>b.to===to && normalize(b.name)===name)) return false;
+    const ids=[to,alternative];
+    if (!ids.every(id=>candidates.some(e=>e.to===id && e.level===edge.level &&
+      !e.item&&!e.time&&!e.weather&&!e.party&&!e.form&&!e.flip))) return false;
+    const all=[...save.mons,...(save.pension?.mons||[]).map(x=>x.mon),
+      ...(save.under?.slots||[]).flatMap(s=>s?.mons||s?.team||[]),
+      save.tradeOut?.mon,save.tradeIn?.mon,...(save.worldOuts||[]).map(x=>x.mon),
+      ...(save.mktOut||[]).map(x=>x.mon)];
+    return !all.some(m=>m && !!m.shiny===!!row.shiny && ids.includes(m.id));
+  }
+  const activate=el=>{
+    const {mon,inventory,save}=read();
+    requireThat(!initiated && mon.id===row.id && doc.querySelector(cardSel)===el,
+      "精灵详情已切换");
+    verify(el,row.id);
+    const choices=Array.from(el.querySelectorAll(".more-actions > button.btn.gold"))
+      .filter(b=>available(b)&&!b.matches(".mega-btn,.rk-btn,.flip-handle"));
+    const matching=choices.filter(b=>{
+      const title=normalize(b.getAttribute("title"));
+      if (!item) {
+        if (!b.matches(".evo-btn") || !b.querySelector(".evo-ic") || !title || title.includes("→")) return false;
+        // Never start an unverified default branch. Its target may be the
+        // only eligible choice even when other forms exist in the species list.
+        const cleaned=title.replace(/[。.!！]+$/u,"").trim();
+        const mentions=n=>n && (cleaned===n || cleaned.endsWith(" "+n) ||
+          (/^(?:进化为|進化為|进化成|進化成|进化至|進化至)\s*$/u.test(cleaned.slice(0,-n.length)) && cleaned.endsWith(n)));
+        return mentions(name) || branchIds.some(b=>mentions(normalize(b.name)) && guaranteedBranch(save,b.to));
+      }
+      if (b.matches(".evo-btn") || inventory<1 || inventory!==initial.inventory) return false;
+      const parts=/^(.+?)\s*→\s*(.+?)\s*\(x(\d+)\)$/.exec(title);
+      if (!parts || normalize(parts[2])!==name || Number(parts[3])!==inventory) return false;
+      const icon=b.querySelector("img");
+      if (b.querySelector(".evo-to")) {
+        // The two Eevee soothe-bell options show the destination, not the bell.
+        return item==="soothe-bell" && row.id===133 && (to===196||to===197) &&
+          imageID(icon)===to && Number(icon.dataset.id)===to;
+      }
+      const src=item==="link-cable"?"assets/ui/link-cable.svg":"assets/items/"+item+".png";
+      return icon?.getAttribute("src")===src;
+    });
+    requireThat(matching.length===1,item?
+      "未找到与目标和库存一致的进化道具按钮，请检查时间、地区、持有情况和道具":
+      "未找到该形态的普通进化按钮，请检查等级、队伍、时段、天气或是否已拥有");
+    initiated=true;
+    matching[0].click();
+    if (item) {
+      const after=read();
+      requireThat(after.mon.id===to && after.inventory===inventory-1,"无法确认进化道具用量或目标形态，未重试");
+    }
+  };
+  if (!auto) activate(card);
+  const start=Date.now(),deadline=start+22000;
+  while (Date.now()<deadline) {
+    const {mon,inventory}=read();
+    const shown=doc.querySelector(cardSel);
+    if (shown && shown!==card) {
+      verify(shown,mon.id);
+      if (mon.id===to) {
+        requireThat(!item || inventory===initial.inventory-1,"进化道具用量不符");
+        return shown;
+      }
+      // Shiny monsters decline the automatic proposal, then reopen their card.
+      requireThat(auto && !initiated && !selected && !observedFx,"进化没有生效，未重试");
+      card=shown;
+      activate(card);
+    } else if (shown && shown===card && auto && !initiated && !reopened &&
+        Date.now()-start>=2600 && typeof reopen==="function") {
+      requireThat(mon.id===row.id && !observedFx && !selected,"进化过程异常");
+      reopened=true;
+      card=await reopen(card);
+      activate(card);
+    }
+    const dialog=doc.querySelector("#modal-root.open > .modal:not(.mon-modal)");
+    if (dialog) {
+      const body=dialog.querySelector(".modal-body > p > b");
+      const options=Array.from(dialog.querySelectorAll(".modal-actions > button"));
+      const targets=options.slice(1);
+      requireThat(!item && !selected && mon.id===row.id && body && normalize(body.textContent)===sourceName &&
+        options[0]?.matches(".btn.ghost") && targets.length>=2 &&
+        targets.every(b=>b.matches(".btn.gold") && candidates.some(e=>!e.item && e.level>0 && e.level<=lastLevel &&
+          e.to===imageID(b.querySelector("img.pn-ic")))),
+        "出现其他游戏弹窗，请手动核对");
+      const match=targets.filter(b=>imageID(b.querySelector("img.pn-ic"))===to && normalize(b.textContent)===name);
+      requireThat(match.length===1 && available(match[0]),"分支中没有可确认的目标形态");
+      selected=true;
+      match[0].click();
+    }
+    const fx=doc.querySelector(".lk-fx.lk-evo");
+    if (fx && fx!==observedFx) {
+      const ids=Array.from(fx.querySelectorAll(".lk-slot .lk-mon img"),imageID);
+      requireThat(!observedFx && ids.length===2 && ids[0]===row.id && ids[1]===to,"进化动画与预期形态不符");
+      observedFx=fx;
+      const skip=fx.querySelector("button.fx-skip:not([data-gone])");
+      if (available(skip)) skip.click();
+    }
+    await wait();
+  }
+  throw new Error(row.label+" · 未确认进化完成，请查看游戏提示，未重新使用道具");
 }
 
 // All inventory changes are made by the game's own card and rank controls.
 // Never repeat a click whose effects were not observed.
-async function pkcRunTraining({doc,win,rows,live,locate,stopped,progress}) {
+async function pkcRunTraining({doc,win,rows,live,locate,stopped,progress,shop,items={}}) {
   if (pkcRunTraining.busy) throw new Error("已有培养任务正在执行");
   const cardSel = "#modal-root.open .mon-modal .mon-card";
   const rankSel = "#modal-root.open .rk-modal:not(.lgp-modal)";
   const fxSel = ".gd-fx.rk-fx";
-  const total = rows.reduce((n,r) => n+r.actions.length,0);
+  let total = rows.reduce((n,r) => n+r.actions.length+(r.route?.length||0),0);
   const wantItems = {"exp-candy-big":0,"rare-candy":0}, wantGems = Object.create(null);
-  let card = null, rankDialog = null, done = 0, doneMons = 0, interrupted = false;
+  let card = null, rankDialog = null, done = 0, doneMons = 0, interrupted = false, shopping = false;
+  let shownXp=null;
   const must = (ok,message) => { if (!ok) throw new Error(message); };
   const usable = el => el?.isConnected && !el.disabled && !el.closest("[hidden]") &&
     el.getAttribute("aria-disabled") !== "true";
@@ -5771,22 +6417,23 @@ async function pkcRunTraining({doc,win,rows,live,locate,stopped,progress}) {
   const changed = ev => {
     if (ev.type==="visibilitychange" ? doc.hidden :
         ev.isTrusted && (ev.type==="keydown" ? ["ArrowLeft","ArrowRight","Escape","Enter"," "].includes(ev.key)
-          : ev.target?.closest?.("#modal-root, #tabs, #pc-grid, #team-slots"))) interrupted = true;
+          : ev.target?.closest?.("#modal-root, #tabs, #pc-grid, #team-slots, #screen-shop"))) interrupted = true;
   };
   function guard() {
     must(!stopped() && !interrupted && !doc.hidden,"已停止培养，请检查当前进度");
-    must(doc.querySelector("#screen-team.active") && !doc.querySelector("#evt-pick.open, .mvd-root:not(.out)"),
+    must((shopping || doc.querySelector("#screen-team.active")) && !doc.querySelector("#evt-pick.open, .mvd-root:not(.out)"),
       "请留在队伍 / 电脑页面并关闭其他弹窗");
   }
   function checkState(row,expected,save) {
     const mon = save.mons.find(m=>String(m?.uid)===row.uid);
     must(mon && !mon.lent && mon.id===row.id && !!mon.shiny===!!row.shiny,
       row.label+" 的身份或形态变化，请重新选择");
-    must(mon.level===expected.level && (mon.rank??0)===expected.rank && (mon.xp??0)===expected.xp,
-      row.label+" 的等级、阶数或经验发生变化，请重新计算");
+    must(pkcXpForward(expected,mon),row.label+" 的阶数变化或经验回退，请重新计算");
+    return {rank:mon.rank??0,level:mon.level,xp:mon.xp??0};
   }
   function checkStock(save) {
     for (const [k,n] of Object.entries(wantItems)) must((save.items?.[k]??0)>=n,"糖果库存已变化，请重新计算");
+    for (const [k,n] of Object.entries(remaining)) must((save.items?.[k]??0)>=n,"进化道具不足，请重新核对");
     for (const [k,n] of Object.entries(wantGems)) must((save.under?.gems?.[k]??0)>=n,"属性石库存已变化，请重新分配");
   }
   function frame() {
@@ -5805,21 +6452,30 @@ async function pkcRunTraining({doc,win,rows,live,locate,stopped,progress}) {
     } while (Date.now()<end);
     throw new Error(message);
   }
-  function verifyCard(row,expected,opening=false) {
+  function verifyCard(row,expected,opening=false,floor=expected) {
     must(card && card.isConnected && doc.querySelector(cardSel)===card,"详情卡已变化，已停止");
+    let cardLevel=expected.level;
     if (opening) {
       const src=card.querySelector(".dc-hero .w img")?.getAttribute("src")||"";
       const id=/\/(\d+)\.(?:gif|png|webp)(?:[?#]|$)/i.exec(src);
-      const lv=Number(/\d+/.exec(card.querySelector(".dc-facts .lvl")?.textContent||"")?.[0]);
+      cardLevel=Number(/\d+/.exec(card.querySelector(".dc-facts .lvl")?.textContent||"")?.[0]);
       must(id && Number(id[1])===row.id && !!card.querySelector(".dc-twait")===!!row.shiny &&
-        lv===expected.level,"无法确认详情卡对应的精灵，未继续操作");
+        cardLevel>=floor.level && cardLevel<=expected.level,"无法确认详情卡对应的精灵，未继续操作");
     }
+    if(opening)shownXp=null;
     if (expected.level<100) {
       const label=card.querySelector(".dc-xp .xpbar > span")?.textContent||"";
       const parts=label.split("/").map(part=>part.replace(/[^0-9]/g,""));
-      must(parts.length===2 && parts[0] && parts[1] && +parts[0]===expected.xp &&
-        +parts[1]===pkcNextXp(expected.level,expected.rank,row.mult),
+      const matches=p=>p && parts.length===2 && parts[0] && parts[1] && +parts[0]===p.xp &&
+        +parts[1]===pkcNextXp(p.level,p.rank,row.mult);
+      if(opening) {
+        const atPaint={level:cardLevel,xp:+parts[0],rank:expected.rank};
+        if(matches(atPaint)&&pkcXpForward(floor,atPaint)&&pkcXpForward(atPaint,expected))shownXp=atPaint;
+      }
+      // The native bar need not repaint when a battle awards XP behind it.
+      must(matches(expected) || (matches(shownXp)&&pkcXpForward(shownXp,expected)),
         "当前经验或等级上限与计划不符，请核对地区、徽章和经验倍率");
+      if(matches(expected))shownXp=expected;
     }
   }
   async function open(row) {
@@ -5829,10 +6485,11 @@ async function pkcRunTraining({doc,win,rows,live,locate,stopped,progress}) {
     must(target?.isConnected && target.matches("#pc-grid .pc-cell, #team-slots .slot.filled") &&
       !target.matches("[data-out], .ug-out, .ghost") && target.dataset.uid===row.uid,
       "找不到 "+row.label+"，请检查电脑筛选和外出状态");
-    checkState(row,row,live());
+    const atOpen=checkState(row,row,live());
     target.click();
     card=await until(()=>doc.querySelector(cardSel),"游戏没有打开精灵详情");
-    verifyCard(row,row,true);
+    verifyCard(row,checkState(row,atOpen,live()),true,atOpen);
+    return card;
   }
   function feed(row,prev,step) {
     guard();
@@ -5850,6 +6507,7 @@ async function pkcRunTraining({doc,win,rows,live,locate,stopped,progress}) {
     buttons[0].click();
     const after=live();
     checkState(row,step,after);
+    shownXp=step;
     must((after.items?.[key]??0)===stock-1,"无法核实糖果扣除数量，已停止");
     wantItems[key]--;
   }
@@ -5909,8 +6567,7 @@ async function pkcRunTraining({doc,win,rows,live,locate,stopped,progress}) {
       return doc.querySelector(cardSel);
     },"升阶结果未确认，请检查游戏提示",16000);
     const after=live();
-    checkState(row,step,after);
-    verifyCard(row,step,true);
+    verifyCard(row,checkState(row,step,after),true,step);
     for(const k of row.keys) {
       must((after.under?.gems?.[k]??0)===stock[k]-pay[k],"消耗的属性石数量与计划不一致");
       left[k]-=pay[k]; wantGems[k]-=pay[k];
@@ -5922,10 +6579,31 @@ async function pkcRunTraining({doc,win,rows,live,locate,stopped,progress}) {
     card=null; rankDialog=null;
   }
   const events=["keydown","pointerdown","visibilitychange"];
+  const remaining={};
+  function checkRoute(row,save,edge){
+    const known=pkcEvoOptions(row.id).find(e=>e.to===edge.to&&e.level===edge.level&&e.item===edge.item);
+    must(known&&!row.rank,"无法确认普通进化路线");
+    const block=pkcEvoBlock(known,row,save);
+    must(!block,row.label+" · "+block);
+  }
+  function validateBatch(save) {
+    if(!rows.some(r=>r.route?.length))return;
+    const simulated={...save,mons:save.mons.map(m=>({...m}))};
+    for(const original of rows){
+      const row={...original},m=simulated.mons.find(m=>String(m.uid)===row.uid);
+      for(const edge of row.route||[]){
+        checkRoute(row,simulated,edge);
+        m.id=row.id=edge.to;
+      }
+      must(row.id===row.finalId&&!pkcEvoOptions(row.id).length,"未到普通最终形态，不能升阶");
+      m.rank=5;m.level=100;
+    }
+  }
   pkcRunTraining.busy=true;
   try {
     guard();
     const start=live(), seen=new Set();
+    validateBatch(start);
     for(const row of rows) {
       must(!seen.has(row.uid) && !row.uid.startsWith("f:"),"精灵重复或不可培养");
       seen.add(row.uid);
@@ -5944,23 +6622,79 @@ async function pkcRunTraining({doc,win,rows,live,locate,stopped,progress}) {
         wantItems[a.kind]++;
       }
     }
-    checkStock(start);
     for(const event of events) doc.addEventListener(event,changed,true);
-    for(const row of rows) {
+    checkStock(start);
+    for(const row of rows)for(const e of row.route||[])if(e.item)remaining[e.item]=(remaining[e.item]||0)+1;
+    must(Object.keys(remaining).length===Object.keys(items).length&&
+      Object.keys(remaining).every(k=>items[k]===remaining[k]),"进化道具清单不一致");
+    if(shop?.total){
+      shopping=true;
+      try{await pkcBuyEvolutionItems({doc,win,guard,live,shop,items,progress});}
+      finally{shopping=false;}
+      guard();
+    }
+    checkStock(live());
+    for(const source of rows) {
+      const row={...source};
       progress(done,total,row.label,doneMons);
-      await open(row);
-      let prev=row, burst=0;
+      let prev={level:row.level,rank:row.rank,xp:row.xp},burst=0,idx=0,actions=row.actions;
+      const route=[...(row.route||[])];
       const left={...row.payments};
-      for(const step of row.actions) {
+      function refresh(){
+        guard();
+        const now=checkState(row,prev,live());
+        if(now.level===prev.level&&now.xp===prev.xp)return;
+        const plan=pkcCandyPlan(now,row.mult,row.threshold);
+        for(let i=idx;i<actions.length;i++)if(actions[i].kind!=="rank")wantItems[actions[i].kind]--;
+        wantItems["exp-candy-big"]+=plan.big;
+        wantItems["rare-candy"]+=plan.rare;
+        total+=plan.actions.length-(actions.length-idx);
+        prev=now;actions=plan.actions;idx=0;
+      }
+      async function evolve(auto){
+        const edge=route[0],before={...row,...prev};
+        checkRoute(before,live(),edge);
+        checkStock(live());
+        // A battle may have crossed a level while the old card stayed open.
+        const reopen=async old=>{
+          must(old===card&&doc.querySelector(cardSel)===card,"精灵卡片已切换");
+          closeOwned();return open(before);
+        };
+        if(!auto&&!edge.item&&!card.querySelector(".more-actions .evo-btn")){
+          await reopen(card);
+          Object.assign(before,checkState(before,before,live()));
+        }
+        card=await pkcEvolveDom({doc,win,row:before,card,to:edge.to,item:edge.item,
+          targetName:edge.targetName,branchIds:edge.branchIds,guard,live,auto,reopen});
+        row.id=edge.to;row.label=edge.targetName;
+        route.shift();
+        if(edge.item)remaining[edge.item]--;
+        verifyCard(row,checkState(row,prev,live()),true,prev);
+        done++;progress(done,total,row.label,doneMons);
+      }
+      refresh();
+      if(actions.length)await open({...row,...prev});
+      while(idx<actions.length || route.length) {
+        refresh();
+        if(route.length){
+          const e=route[0];
+          checkRoute({...row,...prev},live(),e);
+          if(e.item||prev.level>=e.level){await evolve(false);continue;}
+        }
+        if(idx>=actions.length)break;
+        const step=actions[idx++];
         if(step.kind==="rank") {
+          must(!route.length && (!row.finalId||row.id===row.finalId),"尚未完成普通进化，未升阶");
           must(prev.level===100 && step.rank===prev.rank+1 && step.level===5,"升阶顺序异常");
           await ascend(row,prev,step,left);
         } else feed(row,prev,step);
         done++; prev=step;
+        if(route.length && !route[0].item && prev.level>=route[0].level)await evolve(true);
         if (++burst>=6 || step.kind==="rank" || step.level===100) {
           burst=0; progress(done,total,row.label,doneMons); await frame();
         }
       }
+      must(!route.length&&prev.level===100&&prev.rank===5,"未达到培养目标");
       checkState(row,prev,live());
       closeOwned();
       doneMons++;
@@ -6003,19 +6737,24 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
     pick("属性","type",[["","全部"],...pkcTrainTypes.map(k=>[k,cn[k]])])+
     pick("闪光","shiny",[["","全部"],["yes","闪光"],["no","非闪光"]])+
     '</div><div class="bar"><span id="found"></span>'+button("page","全选本页")+button("clear","清空已选")+button("first","升阶首选")+'</div>'+
-    '<div id="cards"></div><div class="nav" id="pages"></div>'+
+    '<div id="collection"></div><div id="cards"></div><div class="nav" id="pages"></div>'+
     '<details><summary>评分与培养规则</summary><p>以辅助工具内置图鉴为基准，按 100 级、0 阶、无口味加成计算，同属性比较，计入个体闪光加成。威力按本系输出估算，综合还考虑生命和双防。双属性优先显示对应榜单中表现更好的属性，筛选后显示所选属性。</p>'+
-    '<p>100 级升阶后回到 5 级，循环到 ★5 满级。升下一级还差的经验超过门槛才用神奇糖果，否则只用特大，不自动购买、合成或使用其他糖果。</p></details></div>'+
+    '<p>普通、闪光分开。每个普通最终形态和每种 Mega 各保留一只，已有满阶满级的也算。多出的同类不列出，也不会被处理。家族有多个分支时优先补普通最终形态。属性、评分和升阶用石按实际培养终点计算。</p>'+
+    '<p>先完成普通进化，再循环升级和升阶到 ★5 满级。预留的 Mega 需要你手动进化。仅补购你确认的普通进化道具，糖果、属性石和 Mega 石均不购买。</p></details></div>'+
     '<div id="detail" hidden></div><div id="notice" role="status" hidden class="warning"></div></div>'+
     '<footer><div id="summary"></div><div id="commands" class="title"></div></footer></section></main>';
   const $=s=>shell.querySelector(s), main=$("main"),body=$("#body");
   const selected=new Set(),locks=new Map();
   const filter={q:"",type:"",prog:"",shiny:"",rare:"",sort:"overall"};
-  let snap,mode="list",page=0,visible=[],limit=5000000,quote=null,cancelled=false,ack=false;
+  let snap,mode="list",page=0,visible=[],limit=5000000,quote=null,cancelled=false;
   let checkTarget=null;
-  const getData=()=>pkcTrainSnapshot(read(),gameData(),mods,owned,nameOf,dexOf);
+  const getData=()=>pkcCollectionSnapshot(read(),gameData(),mods,owned,nameOf,dexOf,
+    new Map(Array.from(snap?.rows||[],([id,r])=>[id,r.goalId])));
+  const itemName=k=>pkcEvoShop.get(k)?.name||(k==="shed-shell"?"蜕壳":k);
   const pic=r=>'<img alt="" src="'+esc(sprite(r.id,r.shiny))+'">';
-  const display=r=>'<b>'+esc(r.label)+(r.shiny?' <span class="gold">✦ 闪光</span>':'')+'</b><small>'+esc(r.dex)+' · Lv.'+r.level+' · ★'+r.rank+(r.team?' · 队伍':'')+(r.fav?' · ♥':'')+'</small>';
+  const display=r=>'<b>'+esc(r.label)+(r.shiny?' <span class="gold">✦ 闪光</span>':'')+'</b><small>'+esc(r.dex)+' · Lv.'+r.level+' · ★'+r.rank+(r.team?' · 队伍':'')+(r.fav?' · ♥':'')+'</small>'+
+    (r.route.length?'<small class="ok">→ '+esc(r.route.map(e=>e.targetName+" ("+(e.item?itemName(e.item):"Lv."+e.level)+")").join(" → "))+'</small>':'')+
+    (r.megaPrep?'<small class="gold">预留给 '+esc(r.goalName)+' · 手动进化</small>':'');
   function notice(message="") {
     $("#notice").textContent=message;$("#notice").hidden=!message;
   }
@@ -6032,7 +6771,7 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
     const s=getData();
     for (const uid of selected) {
       const newer=s.rows.get(uid),older=snap?.rows?.get(uid);
-      if(!newer || newer.reason || (older && (older.id!==newer.id || older.shiny!==newer.shiny))){
+      if(!newer || newer.reason || (older && (older.id!==newer.id || older.shiny!==newer.shiny || older.goalId!==newer.goalId))){
         selected.delete(uid);locks.delete(uid);
       }else if(older && older.rank!==newer.rank)locks.delete(uid);
     }
@@ -6040,12 +6779,16 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
   }
   function oneQuote(r) {return pkcTrainQuote(snap,new Set([r.uid]),locks,limit);}
   function renderList() {
-    state("list","批量培养","目标 ★5 · Lv.100　勾选跨页保留");
+    state("list","批量培养","按家族补齐 ★5 · Lv.100　勾选跨页保留");
     visible=pkcTrainFilter(snap.rows,filter,selected);
     const pages=Math.max(1,Math.ceil(visible.length/6));
     page=Math.min(pages-1,Math.max(0,page));
     const slice=visible.slice(page*6,page*6+6);
     $("#found").textContent=visible.length+" 只 · 已选 "+selected.size;
+    $("#collection").innerHTML='<div class="hint">普通和闪光分开计数 · 每种最终形态各留一只 · Mega 仅预留</div>'+
+      (snap.manual.length?'<details><summary>'+snap.manual.length+' 只已练满，可手动进化 Mega</summary>'+
+        snap.manual.map(r=>'<p>'+(r.shiny?'✦ ':'')+esc(r.label)+' → '+esc(r.goalName)+'</p>').join('')+'</details>':'')+
+      (snap.locked?'<small>另有 '+snap.locked+' 只已升阶的低阶精灵，游戏已锁定进化，未计入最终形态。</small>':'');
     $('[data-op="clear"]').disabled=!selected.size;
     $('[data-op="page"]').disabled=!slice.some(r=>!r.reason);
     $('[data-op="first"]').disabled=!slice.some(r=>!r.reason);
@@ -6069,23 +6812,29 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
   }
   function renderReview(target,reset=true) {
     checkTarget=target;
-    if(reset){ack=false;body.scrollTop=0;}
+    if(reset)body.scrollTop=0;
     const group=target?new Set([target]):selected;
     if(!group.size){renderList();return;}
     quote=pkcTrainQuote(snap,group,locks,limit);
     const q=quote;
     state("review",target?"单只培养":"核对培养用量",q.rows.length+" 只 · 按勾选顺序升至 ★5 满级");
     const lack=Object.keys(q.gaps);
-    const line=(key,n,have)=>'<div class="sum'+(n>have?' bad':'')+'"><span>'+esc(gemLabel(key))+'</span><b>'+fmt(n)+' / '+fmt(have)+'</b></div>';
+    const line=(key,n,have)=>'<div class="sum'+(n>have?' bad':'')+'"><span>'+esc(gemLabel(key))+'</span><b>'+fmt(n)+' / '+fmt(have)+
+      (key.includes(":")?' <small>'+(n>have?'缺 '+fmt(n-have):'余 '+fmt(have-n))+'</small>':'')+'</b></div>';
     const bill=line("big",q.big,snap.big)+line("rare",q.rare,snap.rare)+Object.entries(q.totals).sort().map(([k,n])=>line(k,n,pkcCount(snap.stock[k]))).join("");
-    const warning=q.rows.filter(r=>r.canEvolve);
-    const block=!snap.isLive?"没有可用的实时存档，请返回刷新。":locked()?"辅助工具已暂停自动操作。":lack.length?"还缺 "+lack.map(k=>gemLabel(k)+" × "+fmt(q.gaps[k])).join("，"):"";
+    const supplies=Object.entries(q.items).map(([k,n])=>{
+      const buy=q.shop.buy[k]||0,have=snap.inventory[k]||0;
+      return '<div class="sum"><span>'+esc(itemName(k))+' × '+n+'　持有 '+fmt(have)+'</span><b class="'+(buy?'gold':'ok')+'">'+
+        (buy?'补购 '+buy+' × '+fmt(q.shop.prices[k])+' ₽':n>have?'无法补购':'无需购买')+'</b></div>';
+    }).join("");
+    const block=!snap.isLive?"没有可用的实时存档，请返回刷新。":locked()?"辅助工具已暂停自动操作。":[q.shop.reason,lack.length?"还缺 "+lack.map(k=>gemLabel(k)+" × "+fmt(q.gaps[k])).join("，"):""].filter(Boolean).join("。");
     const savedY=body.scrollTop;
     $("#detail").innerHTML='<div class="title"><b>神奇糖果门槛</b><select aria-label="神奇糖果门槛" id="limit">'+[3,4,5,6,7].map(n=>'<option value="'+n+'"' +(limit===n*1e6?" selected":"")+'>'+n+'00 万</option>').join("")+'</select></div>'+
-      '<p class="hint">距离下一级还差超过 '+fmt(limit)+' 经验时用神奇糖果，其余只用特大。</p>'+
+      '<p class="hint">距下一级超过 '+fmt(limit)+' 经验用神奇糖果，其余用特大。战斗获得经验时会自动重算，实际糖果用量可能变化。</p>'+
+      (supplies?'<h3>普通进化道具</h3>'+supplies+(q.shop.total?'<div class="sum"><span>金币余额 '+fmt(q.shop.balance)+' ₽</span><b class="gold">补购共 '+fmt(q.shop.total)+' ₽</b></div>':''):'')+
       '<h3>整批资源 <small>需要 / 持有</small></h3><div class="bill">'+bill+'</div>'+
       (block?'<div class="warning bad">'+esc(block)+'</div>':'')+
-      '<div class="bar"><b>分配属性石 · 共 '+q.stones+' 颗</b>'+button("balance","重新自动分配")+'</div><small>调整一边会自动补齐另一边。手动分配优先保留，其他精灵按剩余库存调整。</small>'+
+      '<div class="bar"><b>分配属性石 · 共 '+q.stones+' 颗</b>'+button("balance","重新自动分配")+'</div><small>优先均衡用完后的库存。改一边会自动补足另一边，手动指定的数量优先保留。</small>'+
       q.rows.map((r,i)=>{
         const controls=r.keys.map((k,j)=>{
           if(r.keys.length===1)return '<b>'+cn[r.types[j]]+'石 × '+r.need+'</b>';
@@ -6095,11 +6844,11 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
           (r.need?controls+(locks.has(r.uid)?button("free-"+i,"恢复自动"):""):"仅补等级")+'</div></div>';
       }).join("")+
       '<div class="warning">确认后会依次使用游戏道具，已消耗的材料不能撤销。请保持前台，勿同时使用其他助手。'+
-      (q.stones?'<br><b>升阶后无法再进化。</b>每次升阶会回到 5 级，随后继续升级。':'')+
-      (warning.length?'<p>存在进化路线的精灵包括 '+warning.map(r=>esc(r.label)).join("、")+'。要保留进化机会，请先取消勾选。</p><label><input id="ack" type="checkbox" '+(ack?'checked':'')+'> 我确认按当前形态升阶</label>':'')+'</div>';
+      (q.shop.total?'<br><b>先在普通商店补购上列道具，花费 '+fmt(q.shop.total)+' ₽ 游戏金币。</b>':'')+
+      (q.stones?'<br>先按清单完成普通进化，再升阶。不会自动进化 Mega 或使用 Mega 石。':'')+'</div>';
     body.scrollTop=savedY;
-    $("#summary").innerHTML='<strong>'+q.rows.length+' 只 · ★5 满级</strong><small class="'+(block?"bad":"ok")+'">'+(block?(lack.length?"库存不足，不能执行":"只读预览"):"材料充足")+'</small>';
-    $("#commands").innerHTML=button("back","返回")+button("start","确认升满","go",!!block||(!ack&&!!warning.length));
+    $("#summary").innerHTML='<strong>'+q.rows.length+' 只 · ★5 满级</strong><small class="'+(block?"bad":"ok")+'">'+(block?"请先处理清单提示":q.shop.total?"需花费 "+fmt(q.shop.total)+" ₽":"材料充足")+'</small>';
+    $("#commands").innerHTML=button("back","返回")+button("start",q.shop.total?"确认补购并升满":"确认升满","go",!!block);
   }
   function showError(error) {
     notice(error?.message||"操作失败，请刷新后重试");
@@ -6118,14 +6867,20 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
   function close(){if(mode!=="run"){main.hidden=true;$("#cards").textContent="";$("#detail").textContent="";snap=null;quote=null;visible=[];selected.clear();locks.clear();}}
   async function run() {
     if(mode!=="review" || !quote?.ok || locked() || $('[data-op="start"]')?.disabled)return;
-    const previous=quote.signature;
-    const group=checkTarget?new Set([checkTarget]):selected;
-    const fresh=getData(),confirmed=pkcTrainQuote(fresh,group,locks,limit,true);
+    const group=new Set(quote.rows.map(r=>r.uid)),fresh=getData();
+    for(const r of quote.rows){
+      const now=fresh.all.get(r.uid);
+      if(!now || now.id!==r.id || now.shiny!==r.shiny || !pkcXpForward(r,now))
+        throw Error(r.label+" 的身份、阶数或经验有变化，请返回刷新");
+      if(now.rank===5&&now.level===100){group.delete(r.uid);selected.delete(r.uid);locks.delete(r.uid);}
+    }
+    if(!group.size){snap=fresh;renderList();notice("已在战斗中达到目标，无需再用糖果。");return;}
+    const previous=group.size===quote.rows.length?quote.signature:pkcTrainQuote(snap,group,locks,limit).signature;
+    const confirmed=pkcTrainQuote(fresh,group,locks,limit,true);
     if(!confirmed.ok || previous!==confirmed.signature) {
       snap=fresh;renderReview(checkTarget);
-      notice("等级、库存或分配已变化，请重新核对再确认。");return;
+      notice("进化路线、商店用量或材料分配发生变化，请重新核对再确认。");return;
     }
-    if(confirmed.rows.some(r=>r.canEvolve)&&!ack)return;
     cancelled=false;
     state("run","培养进行中","请保持游戏在前台");
     $("#commands").innerHTML=button("stop","停止","stop");
@@ -6142,7 +6897,7 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
     const progress=(done,total,label,finished)=>{
       doneMons=finished;doneSteps=done;
       $("#current").textContent=label;
-      $("#meter").value=done/total;
+      $("#meter").value=total?done/total:1;
       $("#steps").textContent=fmt(done)+" / "+fmt(total)+" 步";
       $("#summary").textContent="已完成 "+finished+" / "+confirmed.rows.length+" 只";
     };
@@ -6152,6 +6907,7 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
       await showTeam();
       grid=doc.getElementById("pc-grid");y=win.scrollY;top=grid?.scrollTop;
       const locate=async r=>{
+        grid=doc.getElementById("pc-grid");
         const id=shared.cssEscape(r.uid);
         const target=doc.querySelector('#team-slots .slot.filled[data-uid="'+id+'"]')||
           doc.querySelector('#pc-grid .pc-cell[data-uid="'+id+'"]:not([data-out])');
@@ -6161,7 +6917,7 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
       };
       // Check that active PC filters do not hide a later member of the batch
       // before committing the first item. Virtualized cells must be re-found.
-      if(confirmed.rows.length>1){
+      if(confirmed.rows.length>1||confirmed.shop.total){
         const found=new Set();
         const collect=()=>{for(const node of doc.querySelectorAll("#pc-grid .pc-cell[data-uid]:not([data-out]):not(.ghost), #team-slots .slot.filled[data-uid]"))found.add(node.dataset.uid);};
         collect();
@@ -6175,12 +6931,13 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
           collect();
         }
       }
-      await pkcRunTraining({doc,win,rows:confirmed.rows,locate,live,stopped,progress});
+      await pkcRunTraining({doc,win,rows:confirmed.rows,shop:confirmed.shop,items:confirmed.items,locate,live,stopped,progress});
     }catch(error){fail=error?.message||"未能完成培养";}
     finally{if(grid?.isConnected&&Number.isFinite(top))grid.scrollTop=top;if(Number.isFinite(y))win.scrollTo(0,y);}
     state("result",fail?"培养已停止":"培养完成",fail?"请检查游戏当前状态":"已按游戏实际结果核对");
     $("#detail").innerHTML='<div class="center"><h3 class="'+(fail?'warn':'ok')+'">完成 '+doneMons+' / '+confirmed.rows.length+' 只</h3><p>已确认 '+fmt(doneSteps)+' 步</p>'+
-      (fail?'<p class="bad">'+esc(fail)+'</p><p class="hint">已生效的步骤会保留。请核对游戏状态再继续。</p>':'<p>所选精灵已达到 ★5 · Lv.100</p>')+'</div>';
+      (fail?'<p class="bad">'+esc(fail)+'</p><p class="hint">已生效的步骤会保留。请核对游戏状态再继续。</p>':'<p>所选精灵已达到 ★5 · Lv.100</p>'+
+        confirmed.rows.filter(r=>r.megaPrep).map(r=>'<p class="gold">'+(r.shiny?'✦ ':'')+esc(r.finalName)+' → '+esc(r.goalName)+' 待手动进化</p>').join(""))+'</div>';
     $("#summary").textContent=fail?"已停止，不会自动重试":"已完成";
     $("#commands").innerHTML=button("again","返回列表","go");
     for(const r of confirmed.rows)locks.delete(r.uid);
@@ -6200,8 +6957,7 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
         else return;
         renderList();
       }else if(mode==="review"){
-        if(el.id==="ack"){ack=el.checked;$('[data-op="start"]').disabled=!ack||!quote.ok||locked();return;}
-        if(el.id==="limit"){limit=Number(el.value)*1e6;ack=false;}
+        if(el.id==="limit"){limit=Number(el.value)*1e6;}
         else if(el.dataset.gem!=null){
           const r=quote.rows[Number(el.dataset.gem)],value=Number(el.value);
           locks.set(r.uid,el.dataset.side==="1"?r.need-value:value);
@@ -6264,7 +7020,7 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
 // End PKC batch training
 function mountUI(){if(document.getElementById("pkc-helper-host"))return;ensurePageOverlayStyles();ensureZhHansI18n?.(runtimeWindow,()=>{try{readSync?.(true);}catch{}});configureCasinoDeps?.({resolveAssetUrl,resolveShopState,readMegaStoneState,itemNameZh,monName,monArtUrls,GEM_TIERS_ZH,TYPE_ZH_BY_KEY,ITEM_ZH_BY_ID,REGION_FIRST_CH,VALID_REGION_KEYS,bindFoldHead,ensurePageOverlayStyles
 });const prefs=loadPrefs();const syncStatusMoveHighlightAttr=()=>{if(prefs.statusMoveHighlightEnabled!==false)document.documentElement?.setAttribute?.("data-pkc-status-hl","1");else document.documentElement?.removeAttribute?.("data-pkc-status-hl");};syncStatusMoveHighlightAttr();const hostElement=document.createElement("aside");hostElement.id="pkc-helper-host";hostElement.setAttribute("aria-label","Poke'Catch辅助工具");hostElement.style.cssText="display:block;inline-size:0;block-size:0;overflow:visible;margin:0;padding:0;border:0;";const shadowRoot=hostElement.attachShadow({mode:"open"});const tabDefinitions=[{id:"tab-switches",label:"功能开关",type:"switches"},{id:"tab-cond",label:"地图事件时间监测",caption:"地图事件时间监测",headers:["目标","条件与地点","状态","接下来 3 次时间段"]},{id:"tab-mega",label:"超级石",caption:"超级石",headers:["超级石","获取方式","时间与地点","预测刷次 / 进度"]},{id:"tab-forms",label:"多形态宝可梦",type:"forms"},{id:"tab-riddles",label:"传说解谜",type:"riddles"}];if(!tabDefinitions.some(tab=>tab.id===prefs.activeTab))prefs.activeTab="tab-switches";const sharedMods=getLazySharedMods();const mapControlMutex=sharedMods?.team_rec_core?.createMapControlMutex?sharedMods.team_rec_core.createMapControlMutex():null;shadowRoot.innerHTML=`
-      <style>${STYLES}</style><div class="hud-backdrop" id="hud-backdrop" aria-hidden="true"><section class="hud-shell" id="hud-shell" aria-label="Poke'Catch辅助工具" aria-hidden="true"><header class="hud-head" id="hud-drag-handle"><div class="head-title">Poke'Catch辅助工具</div><div class="head-actions"><div class="head-tools"><button type="button" class="icon-btn" id="btn-pkc-raise" title="按属性排名，预览用量并批量升至 5 阶 100 级">批量培养</button><button type="button" class="icon-btn" id="btn-polish-badges" title="点击后模拟手速逐一擦亮所有未满光泽的已获徽章；擦拭期间再次点击可立即停止。">擦拭全部徽章</button><button type="button" class="icon-btn" id="btn-export" title="复制完整 Markdown 格式 BOX 与练度信息（含宝可梦、精英进度、背包资源与成就列表）到剪贴板，可直接导入配套配队模拟站。">复制BOX练度数据</button><div class="pkc-save-copy-wrap" id="save-copy-wrap"><button type="button" class="icon-btn" id="btn-copy-save-json" aria-haspopup="menu" aria-expanded="false" title="复制完整存档 JSON 到剪贴板；存在油猴备份时可展开选择指定账号备份或当前实时存档。">复制存档JSON</button><div class="pkc-save-menu" id="pkc-save-copy-menu" role="menu" aria-label="选择要复制的存档" hidden></div></div></div><button type="button" class="refresh-btn" id="btn-refresh" title="点击立即刷新"><span class="progress-ring-wrapper" id="ring-wrap"><progress id="refresh-progress" value="0" max="100" aria-label="刷新倒计时" aria-valuetext="${REFRESH_INTERVAL_SECONDS} 秒后更新" class="progress-ring"></progress><span class="progress-ring-content" aria-hidden="true"><i class="ring-hand"></i></span></span><span id="refresh-text" aria-hidden="true">${REFRESH_INTERVAL_SECONDS}s 后更新</span></button><button type="button" class="icon-btn hud-close-btn" id="btn-hud-close" aria-label="关闭辅助面板" title="关闭（Esc）">✕</button></div></header><div class="pkc-cb-bar" id="pkc-cb-banner" role="status" hidden><span id="pkc-cb-banner-text"></span><span class="pkc-cb-acts"><button type="button" class="pkc-cb-act" id="btn-cb-override" hidden>仍继续使用</button><button type="button" class="pkc-cb-x" id="btn-cb-dismiss" title="本版本不再提示">✕</button></span></div><div class="tablist scroller" id="tablist" role="tablist" focusgroup="tablist nomemory" aria-label="功能分类">
+      <style>${STYLES}</style><div class="hud-backdrop" id="hud-backdrop" aria-hidden="true"><section class="hud-shell" id="hud-shell" aria-label="Poke'Catch辅助工具" aria-hidden="true"><header class="hud-head" id="hud-drag-handle"><div class="head-title">Poke'Catch辅助工具</div><div class="head-actions"><div class="head-tools"><button type="button" class="icon-btn" id="btn-pkc-raise" title="按家族补齐收藏，核对进化与升满用量">批量培养</button><button type="button" class="icon-btn" id="btn-polish-badges" title="点击后模拟手速逐一擦亮所有未满光泽的已获徽章；擦拭期间再次点击可立即停止。">擦拭全部徽章</button><button type="button" class="icon-btn" id="btn-export" title="复制完整 Markdown 格式 BOX 与练度信息（含宝可梦、精英进度、背包资源与成就列表）到剪贴板，可直接导入配套配队模拟站。">复制BOX练度数据</button><div class="pkc-save-copy-wrap" id="save-copy-wrap"><button type="button" class="icon-btn" id="btn-copy-save-json" aria-haspopup="menu" aria-expanded="false" title="复制完整存档 JSON 到剪贴板；存在油猴备份时可展开选择指定账号备份或当前实时存档。">复制存档JSON</button><div class="pkc-save-menu" id="pkc-save-copy-menu" role="menu" aria-label="选择要复制的存档" hidden></div></div></div><button type="button" class="refresh-btn" id="btn-refresh" title="点击立即刷新"><span class="progress-ring-wrapper" id="ring-wrap"><progress id="refresh-progress" value="0" max="100" aria-label="刷新倒计时" aria-valuetext="${REFRESH_INTERVAL_SECONDS} 秒后更新" class="progress-ring"></progress><span class="progress-ring-content" aria-hidden="true"><i class="ring-hand"></i></span></span><span id="refresh-text" aria-hidden="true">${REFRESH_INTERVAL_SECONDS}s 后更新</span></button><button type="button" class="icon-btn hud-close-btn" id="btn-hud-close" aria-label="关闭辅助面板" title="关闭（Esc）">✕</button></div></header><div class="pkc-cb-bar" id="pkc-cb-banner" role="status" hidden><span id="pkc-cb-banner-text"></span><span class="pkc-cb-acts"><button type="button" class="pkc-cb-act" id="btn-cb-override" hidden>仍继续使用</button><button type="button" class="pkc-cb-x" id="btn-cb-dismiss" title="本版本不再提示">✕</button></span></div><div class="tablist scroller" id="tablist" role="tablist" focusgroup="tablist nomemory" aria-label="功能分类">
           ${tabDefinitions
 .map(tab=>{const selected=tab.id===prefs.activeTab;return`<button type="button" class="tab-btn" role="tab" id="${tab.id}" aria-selected="${selected}" tabindex="${selected?"0":"-1"}" ${selected?"focusgroupstart":""}>${tab.label}</button>`;})
 .join("")}

@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Poke'Catch辅助工具
 // @namespace    https://pokecatch-online.app/
-// @version      2.41.2.2
-// @description  基于 ranni0225 的 2.41.2。点击计算方式切换内置后台线程，记住上次选择，不打开计算页。
+// @version      2.41.2.3
+// @description  基于 ranni0225 的 2.41.2。配合本机计算扩展，在游戏内切换后台配队，无需额外标签页。
 // @license      MIT
 // @homepageURL  https://github.com/yfc95615532/pokecatch-helper
 // @match        https://pokecatch-online.app/*
@@ -20,231 +20,165 @@
 "use strict";
 if (location.hostname !== "pokecatch-online.app" && !location.hostname.endsWith(".pokecatch-online.pages.dev")) return;
 // Local modification of Poke'Catch辅助工具 2.41.2 (ranni0225, MIT).
-// The same calculation modules power both modes. No companion tab is involved.
-function pkcCalculationWorker(initModules) {
-  "use strict";
-  const mods = Object.create(null);
-  let gd;
-  function calculate(req) {
-    switch (req?.mode) {
-      case "recommend": return mods.teambuilder.recommendFromRequest(gd, req);
-      case "simulate": return mods.battle_sim.simulateFromRequest(gd, req);
-      default:
-        if (/^(recommend|simulate)_(raid|tower|candy|underground|bloc)$/.test(req?.mode)) {
-          return mods.side_modes.dispatchSideModeRequest(gd, req);
-        }
-        throw new Error("不支持的计算模式");
-    }
-  }
-  self.onmessage = ({data}) => {
-    if (data.type === "init") {
-      try {
-        initModules(mods);
-        gd = mods.data_loader.loadGameData(JSON.parse(data.pack));
-        // Check the engine with fixed, synthetic inputs before advertising readiness.
-        const probe = calculate({mode:"simulate", team:[{id:1,level:20}],
-          battles:[{kind:"wild",enemies:[{id:10,level:5}]}], runs:1, seed:42,
-          track_mon_stats:false,capture_replay:false});
-        if (probe?.runs !== 1 || !Number.isFinite(probe.win_rate)) throw new Error();
-        self.postMessage({type:"ready"});
-      } catch { self.postMessage({type:"init-error"}); }
-      return;
-    }
-    try {
-      const result = calculate(data.input);
-      if (!result || result.error) throw new Error();
-      self.postMessage({type:"done", id:data.id, result});
-    } catch { self.postMessage({type:"failed", id:data.id}); }
-  };
-}
-
-function createPkcInlineClient({win, officialBuild}) {
+// Only the packaged Chrome extension starts workers. This client passes JSON
+// requests through a private MessagePort. No tab, local server or remote code.
+function createPkcExtensionClient({win,officialBuild}) {
   const preference = "pkc_inline_remote_2412_v1";
   const observers = new Set();
-  let pool = null, lastError = "", sequence = 0;
+  let current = null, lastError = "", sequence = 0;
   function readChoice() {
-    try { if (typeof GM_getValue === "function") return GM_getValue(preference, false) === true; } catch {}
+    try { if (typeof GM_getValue === "function") return GM_getValue(preference,false) === true; } catch {}
     try { return win.localStorage.getItem(preference) === "1"; } catch { return false; }
   }
   function remember(enabled) {
-    try { if (typeof GM_setValue === "function") { GM_setValue(preference, enabled); return; } } catch {}
-    try { win.localStorage.setItem(preference, enabled ? "1" : "0"); } catch {}
+    try { if (typeof GM_setValue === "function") { GM_setValue(preference,enabled); return; } } catch {}
+    try { win.localStorage.setItem(preference,enabled ? "1" : "0"); } catch {}
   }
   function getModeStatus() {
-    const n = pool?.slots.filter(s => s.ready).length || 0;
-    const active = !!(pool?.started && n);
-    return {mode:active ? "remote" : "local", detail:active ? "inline_worker" : "local_js",
-      opening:!!pool && !active, workers:n, completed:pool?.completed || 0, failed:pool?.failed || 0,
-      busy:pool ? pool.queue.length + pool.slots.filter(s => s.task).length : 0,
+    const s = current, ready = !!s?.ready;
+    return {mode:ready ? "remote" : "local", detail:ready ? "chrome_extension" : "local_js",
+      opening:!!s && !ready, workers:s?.count || 0, completed:s?.completed || 0,
+      failed:s?.failed || 0, busy:s ? s.queue.length+s.sent.size : 0,
       error:lastError, daemon:false, canOpenRemoteTab:false};
   }
   function emit() {
-    const state = getModeStatus();
-    for (const callback of observers) { try { callback(state); } catch {} }
+    const st = getModeStatus();
+    for (const callback of observers) { try { callback(st); } catch {} }
   }
   function subscribeStatus(callback) {
     observers.add(callback);
     try { callback(getModeStatus()); } catch {}
     return () => observers.delete(callback);
   }
-  function release(slot) {
-    clearTimeout(slot.startTimer);
-    if (slot.thread) {
-      slot.thread.onmessage = slot.thread.onerror = slot.thread.onmessageerror = null;
-      slot.thread.terminate();
-    }
-    slot.thread = null;
-    slot.ready = false;
-  }
-  function finish(task, err, result) {
-    clearTimeout(task.timer);
-    if (err) task.reject(err);
-    else task.resolve(result);
-  }
   function stop(reason = "") {
-    const p = pool;
-    pool = null;
+    const s = current;
+    current = null;
     lastError = reason;
-    if (p) {
-      p.signal(false);
+    if (s) {
+      clearTimeout(s.startTimer);
+      s.signal(false);
+      try { s.port.postMessage({op:"close",id:++sequence}); } catch {}
+      s.port.close();
       const err = new Error(reason || "后台计算已关闭");
-      for (const slot of p.slots) {
-        release(slot);
-        if (slot.task) finish(slot.task, err);
-        slot.task = null;
+      for (const task of [...s.queue,...s.sent.values()]) {
+        clearTimeout(task.timer);
+        task.reject(err);
       }
-      for (const task of p.queue.splice(0)) finish(task, err);
-      if (p.url) URL.revokeObjectURL(p.url);
+      s.queue.length = 0;
+      s.sent.clear();
     }
     emit();
   }
-  function disable() { remember(false); stop(); }
-  function pump(p) {
-    if (pool !== p || !p.started) return;
-    for (const slot of p.slots) {
-      while (slot.ready && !slot.task && p.queue.length) {
-        const item = p.queue.shift();
-        slot.task = item;
-        try {
-          slot.thread.postMessage({type:"calculate",id:item.id,input:item.input});
-        } catch {
-          slot.task = null;
-          p.failed++;
-          finish(item, new Error("当前参数无法交给后台线程"));
-        }
-      }
+  function pump(s) {
+    if (current !== s || !s.ready) return;
+    while (s.queue.length && s.sent.size < s.count) {
+      const task = s.queue.shift();
+      s.sent.set(task.id,task);
+      // Each extension worker has its own 45 s limit. This timer detects a
+      // lost communication channel, never time spent in the local queue.
+      task.timer = setTimeout(() => {
+        if (current === s && s.sent.has(task.id)) stop("扩展连接中断");
+      },65000);
+      try { s.port.postMessage({op:"run",id:task.id,input:task.input}); }
+      catch { stop("扩展发送失败"); return; }
     }
     emit();
   }
-  function launch(p, slot) {
-    if (pool !== p) return;
-    let worker;
-    try {
-      worker = slot.thread = new Worker(p.url, {name:"PokeCatch-" + slot.index});
-      const current = () => pool === p && slot.thread === worker;
-      slot.startTimer = setTimeout(() => {
-        if (current() && !slot.ready) stop("后台线程启动超时");
-      }, 12000);
-      worker.onerror = () => { if (current()) stop("浏览器未能运行后台线程"); };
-      worker.onmessageerror = () => { if (current()) stop("无法读取后台计算结果"); };
-      worker.onmessage = ({data}) => {
-        if (!current()) return;
-        if (data?.type === "init-error") { stop("内置战斗数据加载或自检失败"); return; }
-        if (data?.type === "ready") {
-          clearTimeout(slot.startTimer);
-          slot.ready = true;
-          if (!p.started && p.slots.every(s => s.ready)) {
-            p.started = true;
-            remember(true);
-            p.signal(true);
-          }
-          pump(p);
-          return;
-        }
-        const item = slot.task;
-        if (!item || data?.id !== item.id) return;
-        slot.task = null;
-        if (data.type === "done") {
-          p.completed++;
-          finish(item, null, data.result);
-        } else {
-          p.failed++;
-          finish(item, new Error("此请求改用本地计算"));
-        }
-        pump(p);
-      };
-      worker.postMessage({type:"init",pack:p.pack});
-    } catch (error) {
-      if (pool === p) stop(error?.name === "SecurityError" ?
-        "浏览器不允许此页使用后台线程" : "无法创建后台计算线程");
+  function receive(s,msg) {
+    if (s !== current || !msg) return;
+    if (!s.ready) {
+      if (msg.id !== s.ping) return;
+      if (!msg.ok || !Number.isInteger(msg.workers) || msg.workers < 1) {
+        const reason = ["计算扩展未响应","后台计算繁忙","扩展后台不可用","后台线程启动或自检失败","后台计算超时"].includes(msg.error) ? msg.error : "扩展自检未通过";
+        stop(reason); return;
+      }
+      if (msg.build !== officialBuild) { stop("扩展数据版本不匹配"); return; }
+      clearTimeout(s.startTimer);
+      s.count = Math.min(4,msg.workers);
+      s.ready = true;
+      remember(true);
+      s.signal(true);
+      emit();
+      return;
     }
+    const task = s.sent.get(msg.id);
+    if (!task) return;
+    clearTimeout(task.timer);
+    s.sent.delete(msg.id);
+    if (msg.ok && msg.result && typeof msg.result === "object" && !msg.result.error) {
+      s.completed++;
+      task.resolve(msg.result);
+    } else {
+      s.failed++;
+      task.reject(new Error("本次任务退回本地"));
+    }
+    pump(s);
   }
   function start() {
-    if (pool) return true;
+    if (current) return true;
     lastError = "";
-    const p = {slots:[],queue:[],started:false,completed:0,failed:0};
-    p.pending = new Promise(resolve => { p.signal = resolve; });
-    pool = p;
-    emit();
     try {
-      const workers = Math.min(4, Math.max(1, Math.floor((Number(navigator.hardwareConcurrency) || 4) / 2)));
-      const fn = Function.prototype.toString;
-      const source = ['"use strict";(',fn.call(pkcCalculationWorker),')(',fn.call(PKC_SHARED_INIT),');'];
-      p.pack = PKC_GET_BATTLE_PACK_JSON();
-      p.url = URL.createObjectURL(new Blob(source,{type:"text/javascript"}));
-      p.slots = Array.from({length:workers}, (_,i) => ({index:i+1,ready:false,task:null,thread:null}));
-      for (const slot of p.slots) launch(p, slot);
-    } catch { stop("此浏览器无法加载内置计算引擎"); }
-    return pool === p;
+      const chan = new MessageChannel();
+      const s = {ping:++sequence,port:chan.port1,queue:[],sent:new Map(),ready:false,
+        count:0,completed:0,failed:0};
+      s.pending = new Promise(resolve => { s.signal = resolve; });
+      current = s;
+      s.port.onmessage = e => receive(s,e.data);
+      s.port.onmessageerror = () => { if (current === s) stop("扩展通信失败"); };
+      s.startTimer = setTimeout(() => { if (current === s) stop("未连接计算扩展"); },16000);
+      emit();
+      window.postMessage({channel:"pkc-compute-v1",op:"connect"},location.origin,[chan.port2]);
+      s.port.postMessage({op:"ping",id:s.ping});
+      return true;
+    } catch { stop("无法连接计算扩展"); return false; }
   }
-  function submit(p, job, input) {
+  function submit(s,job,input) {
     if (job?.aborted) return Promise.reject(job.abortError || new Error("已取消"));
-    if (pool !== p || !p.started) return Promise.reject(new Error("后台计算已关闭"));
+    if (current !== s || !s.ready) return Promise.reject(new Error("后台计算已关闭"));
     return new Promise((resolve,reject) => {
-      // As in the original cross-tab bridge, only plain JSON enters the worker.
       const item = {id:++sequence,job,resolve,reject,input:JSON.parse(JSON.stringify(input))};
-      item.timer = setTimeout(() => { if (pool === p) stop("本次后台计算超时，已退回本地"); },45000);
-      p.queue.push(item);
-      pump(p);
+      s.queue.push(item);
+      pump(s);
     });
   }
   function cancelJob(job) {
-    const p = pool;
-    if (!p || !job) return;
-    const reason = job.abortError || new Error("配队计算已取消");
-    p.queue = p.queue.filter(item => {
-      if (item.job !== job) return true;
-      finish(item, reason);
+    const s=current;
+    if (!s || !job) return;
+    const reason=job.abortError || new Error("已取消");
+    s.queue=s.queue.filter(item=>{
+      if(item.job!==job)return true;
+      item.reject(reason);
       return false;
     });
-    for (const slot of p.slots) {
-      if (slot.task?.job !== job) continue;
-      finish(slot.task, reason);
-      slot.task = null;
-      release(slot);
-      launch(p, slot);
+    for (const [id,task] of s.sent) {
+      if (task.job!==job) continue;
+      clearTimeout(task.timer);
+      s.sent.delete(id);
+      try { s.port.postMessage({op:"cancel",id}); } catch {}
+      task.reject(reason);
     }
-    pump(p);
+    pump(s);
   }
   async function backend(job) {
-    const p = pool;
-    if (!p || (!p.started && !await p.pending) || p !== pool || job?.aborted) return null;
-    return {kind:"inline_worker",gameBuild:officialBuild,workers:p.slots.length,
-      call:input => submit(p,job,input),
-      callBatch:inputs => Promise.all(inputs.map(input => submit(p,job,input)))};
+    const s=current;
+    if (!s || (!s.ready && !await s.pending) || current !== s || job?.aborted) return null;
+    return {kind:"chrome_extension",gameBuild:officialBuild,workers:s.count,
+      call:input=>submit(s,job,input),callBatch:inputs=>Promise.all(inputs.map(input=>submit(s,job,input)))};
   }
-  function toggle() { if (pool) disable(); else start(); }
-  const api = {getModeStatus,subscribeStatus,requestRemoteConnection:start,toggle,cancelJob,
+  function toggle() {
+    if (current) { remember(false); stop(); } else start();
+  }
+  const api = {getModeStatus,subscribeStatus,toggle,cancelJob,requestRemoteConnection:start,
     resolveComputeBackend:backend,resolveImmediateComputeBackend:backend};
   try {
-    Object.defineProperty(win, Symbol.for("pokecatch.computeMode"), {
-      configurable:true, value:{getStatus:getModeStatus,requestRemoteConnection:start,
-        openRemoteTab:start,subscribe:subscribeStatus}
-    });
+    Object.defineProperty(win,Symbol.for("pokecatch.computeMode"),{configurable:true,
+      value:{getStatus:getModeStatus,requestRemoteConnection:start,openRemoteTab:start,subscribe:subscribeStatus}});
   } catch {}
-  window.addEventListener("pagehide", () => stop());
-  window.addEventListener("pageshow", ev => { if (ev.persisted && readChoice()) start(); });
-  if (readChoice()) start();
+  window.addEventListener("pagehide",()=>stop());
+  const restore = () => { if (readChoice() && !current && !lastError) start(); };
+  window.addEventListener("pageshow", ev => { if (ev.persisted) restore(); });
+  if (window.document?.readyState === "loading") window.document.addEventListener("DOMContentLoaded",restore,{once:true});
+  else restore();
   return api;
 }
 
@@ -3164,11 +3098,11 @@ function syncComputeModeTags() {
   const st = webappWasmClient.getModeStatus();
   const active = st.mode === "remote";
   const label = active ? "计算方式：远程" : st.opening ? "计算方式：启动中…" :
-    st.error ? "计算方式：本地（启动失败或超时）" : "计算方式：本地";
+    st.error ? `计算方式：本地（${st.error}）` : "计算方式：本地";
   const tip = active ?
-    `本机后台计算 · ${st.workers} 个线程 · 已完成 ${st.completed} 项 · 处理中 ${st.busy} 项 · 回退 ${st.failed} 项。点击切回本地。` :
-    st.opening ? "正在加载内置战斗数据并自检。点击取消。" :
-    (st.error ? st.error + "。已使用本地计算。点击重试。" : "点击切换到远程。计算在本机后台线程运行，无需打开网页。");
+    `本机计算扩展 · ${st.workers} 个线程 · 已完成 ${st.completed} 项 · 处理中 ${st.busy} 项 · 回退 ${st.failed} 项。点击切回本地。` :
+    st.opening ? "正在连接本机计算扩展。点击取消。" :
+    (st.error ? st.error + "。请确认已加载 PokeCatch 配队计算扩展，安装后需刷新游戏。点击重试。" : "点击连接 PokeCatch 配队计算扩展。计算在本机完成，无需打开网页。");
   for (const el of documentRef.querySelectorAll('[data-pkc-compute-tag="1"]')) {
     if (el.textContent !== label) el.textContent = label;
     if (el.title !== tip) el.title = tip;
@@ -5465,7 +5399,7 @@ typeof PKC_HOTFIX_CIRCUIT_BREAKER!=="undefined"&&typeof PKC_HOTFIX_CIRCUIT_BREAK
 ?PKC_HOTFIX_CIRCUIT_BREAKER.initHotfixCircuitBreaker({win:pageWindow,officialBuild:typeof PKC_OFFICIAL_GAME_DATA!=="undefined"?PKC_OFFICIAL_GAME_DATA.OFFICIAL_BUILD:"",officialContractFp:typeof PKC_OFFICIAL_GAME_DATA!=="undefined"?PKC_OFFICIAL_GAME_DATA.OFFICIAL_CONTRACT_FP:null,unpackSaveWireV2
 })
 :null;
-const webappWasmClient=createPkcInlineClient({win:pageWindow,officialBuild:PKC_OFFICIAL_GAME_DATA.OFFICIAL_BUILD});
+const webappWasmClient=createPkcExtensionClient({win:pageWindow,officialBuild:PKC_OFFICIAL_GAME_DATA.OFFICIAL_BUILD});
 const PREFS_STORAGE_KEY="pkc-helper-prefs-v2";const REFRESH_INTERVAL_SECONDS=3;try{runtimeWindow.CSS?.registerProperty?.({name:"--pkc-ring-val",syntax:"<number>",inherits:true,initialValue:0});}catch{}
 function createDefaultPrefs(){return{activeTab:"tab-switches",condSubTab:"all",megaCat:"all",megaFilter:"all",megaSort:"dex",formSubTab:"vivillon",sideTab:"quest",questUnlockedOpen:false,topbarInfoEnabled:true,fullMap:true,questHelperEnabled:true,dexHelperEnabled:true,wildRarityEnabled:true,worldMapLoopTagEnabled:true,battleXpTickerEnabled:true,pokemonFilterExtEnabled:true,berryEffectEnabled:true,cardTasteTagEnabled:true,tastePredictFloatEnabled:true,statusMoveHighlightEnabled:true,teamRecEnabled:true,casinoPanelEnabled:true,casinoReserveMoney:0,pacePanelEnabled:false,paceAutoHideMs:480,paceAutoHideMsHealedV1:true,enableUnmegaButton:false,allowUnequipMega:false,animSpeedEnabled:false,animWebMode:"instant",animReducedMotion:true,animSkipHeal:true,animSkipGeodeRank:true,animSkipGenericFx:true,animFastSlots:true,animAutoConfirmCards:false,right:14,top:68,rescueRight:null,rescueTop:null,ballRight:null,ballTop:null,ballMobileRight:null,ballMobileTop:null
 };}

@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Poke'Catch 本机配队计算",
+  "description": "为 Poke'Catch 辅助工具提供本机后台计算线程，无需额外标签页。",
+  "version": "1.0.0",
+  "minimum_chrome_version": "116",
+  "permissions": ["offscreen"],
+  "background": {"service_worker": "background.js"},
+  "content_scripts": [
+    {
+      "matches": [
+        "https://pokecatch-online.app/*",
+        "https://*.pokecatch-online.pages.dev/*"
+      ],
+      "js": ["content.js"],
+      "all_frames": false,
+      "world": "ISOLATED",
+      "run_at": "document_start"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  }
+}

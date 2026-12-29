@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Poke'Catch辅助工具
 // @namespace    https://pokecatch-online.app/
-// @version      2.41.2.3
-// @description  基于 ranni0225 的 2.41.2。配合本机计算扩展，在游戏内切换后台配队，无需额外标签页。
+// @version      2.41.2.4
+// @description  基于 ranni0225 的 2.41.2。批量升满阶满级、本系排名与材料预览。可选本机扩展后台配队。
 // @license      MIT
 // @homepageURL  https://github.com/yfc95615532/pokecatch-helper
 // @match        https://pokecatch-online.app/*

@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Poke'Catch辅助工具
 // @namespace    https://pokecatch-online.app/
-// @version      2.41.2.3
-// @description  基于 ranni0225 的 2.41.2。配合本机计算扩展，在游戏内切换后台配队，无需额外标签页。
+// @version      2.41.2.4
+// @description  基于 ranni0225 的 2.41.2。批量升满阶满级、本系排名与材料预览。可选本机扩展后台配队。
 // @license      MIT
 // @homepageURL  https://github.com/yfc95615532/pokecatch-helper
 // @match        https://pokecatch-online.app/*
@@ -5447,9 +5447,824 @@ const baseId=typeof teamRecCore.baseSpeciesId==="function"?teamRecCore.baseSpeci
 const memoKey=`${isFoe?1:0}|${speciesId}|${effectiveLevel}|${rankValue}|${isShiny?1:0}|${shinyBonus}|${inZone?1:0}|${allyEliteTier}|${hpMult}|${statMult}`;if(maxHpMemo.has(memoKey))return maxHpMemo.get(memoKey);try{const simMon={id:speciesId,level:effectiveLevel,rank:rankValue,shiny:isShiny,shinyBonus,statMult,taste:{active:false}};const stats=battleSim.calcStats(gameData,speciesData,simMon,effectiveLevel,isFoe,allyEliteTier);const maxHp=battleSim.calcMaxHp(gameData,stats,effectiveLevel,inZone,hpMult);const resolved=Number.isFinite(maxHp)&&maxHp>0?Math.round(maxHp):null;if(maxHpMemo.size>256)maxHpMemo.clear();maxHpMemo.set(memoKey,resolved);return resolved;}catch{return null;}};}
 function createResolveMoveType(getTeamRecController){let cachedGameDataRef=null;let cachedMoveTypeByKey=null;return moveKey=>{if(!moveKey)return"";const gameData=resolveLazyPaceGameData(getTeamRecController?.());if(!gameData)return"";if(gameData!==cachedGameDataRef||!cachedMoveTypeByKey){cachedGameDataRef=gameData;cachedMoveTypeByKey=new Map();const typeNames=getLazySharedMods()?.data_loader?.TYPE_NAMES||[];const moveList=Array.isArray(gameData.moves)?gameData.moves:Object.values(gameData.moves||{});for(const move of moveList){if(!move?.key)continue;const rawType=move.type;const typeKey=typeof rawType==="number"?typeNames[rawType]||"":typeof rawType==="string"?rawType.trim().toLowerCase():"";if(typeKey)cachedMoveTypeByKey.set(String(move.key),typeKey);}}
 return cachedMoveTypeByKey.get(String(moveKey))||"";};}
+// PKC batch training 2.41.2.4
+const PKC_TRAIN_CSS=":host{all:initial;color-scheme:dark;font:14px/1.45 \"Microsoft YaHei\",\"PingFang SC\",system-ui,sans-serif;color:#f2f5fd}\n*{box-sizing:border-box} [hidden]{display:none!important}\nbutton,select,input{font:inherit;min-width:0;color:inherit;background:#222d43;border:1px solid #40506a;border-radius:9px;min-height:34px;padding:5px 10px;margin:0}\nbutton,select,input[type=checkbox],label.pick{cursor:pointer}\nbutton:hover:not(:disabled),select:hover{border-color:#5dd7bf;background:#293950}\nbutton:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #69e1c2;outline-offset:2px}\nbutton:disabled{opacity:.44;cursor:default}\nbutton.go{font-weight:750;background:#74e4c4;border-color:#74e4c4;color:#0d312d}\nbutton.go:hover:not(:disabled){background:#94f1d6}\nbutton.stop{color:#ffbcae;border-color:#db8172}\ninput[type=checkbox]{width:17px;height:17px;min-height:0;accent-color:#73e6c6;flex-shrink:0}\nmain{position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;padding:10px;background:#060d1c9c}\nsection{display:flex;flex-direction:column;max-height:min(91vh,850px);max-height:min(92dvh,850px);width:min(680px,100%);min-width:0;overflow:hidden;background:#111a2a;border:1px solid #41516a;border-radius:19px;box-shadow:0 16px 65px #0009}\nheader,footer,.bar,.nav,.title,.pick,.pay,.stats,.sum,.allocation{display:flex;align-items:center;gap:8px}\nheader,footer,.bar,.title,.stats,.sum,.allocation{justify-content:space-between}\nheader,footer{padding:12px 16px;background:#182237;flex:none}\nheader{border-bottom:1px solid #354158} footer{border-top:1px solid #354158;flex-wrap:wrap}\nh2{font-size:18px;line-height:1.3;letter-spacing:.3px;margin:0}\nh3{font-size:15px;margin:14px 0 7px}p{margin:5px 0}\nsmall,.hint{font-size:12px;color:#adbed6;line-height:1.55}\nb,strong,.num{font-variant-numeric:tabular-nums}strong,.ok{color:#7ee9ca}\n.bad{color:#ffad9f!important}.warn{color:#ffd086}.gold{color:#ffd580}\n#body{overflow:auto;overscroll-behavior:contain;scrollbar-color:#4d657f #162032;min-height:0;padding:13px 16px 16px}\n#controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 10px}\n#controls label{display:grid;gap:3px;font-size:12px;color:#becee3}\n#controls input,#controls select{width:100%;color:#f3f7ff;font-size:13px;padding:4px 7px}\n.bar{margin:12px 0 8px;flex-wrap:wrap}.bar button,.nav button,.allocation button,.tiny{padding:3px 8px;font-size:12px;min-height:30px}\n.bar span{margin-right:auto}.bar input{margin-right:3px}\n#cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}\narticle,.allocation,.bill,.warning{border-radius:13px;background:#1a263b;border:1px solid #36455e;padding:10px 12px;min-width:0}\narticle.on{border-color:#64dbbd;background:#183538}\narticle.off{opacity:.72}\n.pick{flex:1;min-width:0;gap:7px}.pick b{overflow-wrap:anywhere}.pick small{display:block}\nimg{width:48px;height:48px;object-fit:contain;image-rendering:pixelated;flex-shrink:0}\n.stats{margin:6px 0 0;line-height:1.55;font-size:12px;color:#b7c9df;gap:4px;flex-wrap:wrap}\n.stats b{color:#f0f5fd}.stats .best{color:#78e8c4}.stats span{white-space:nowrap}\n.nav{justify-content:center;margin-top:12px}.nav span{min-width:86px;text-align:center;font-size:13px}\n#summary{flex:1;min-width:130px}#summary small{display:block}\nfooter button{white-space:nowrap}.warning{margin-top:8px;line-height:1.65;font-size:13px;color:#ffd4a1;background:#372c24;border-color:#795734}\n.warning input{vertical-align:middle;margin-right:6px}\n.bill{display:grid;grid-template-columns:1fr 1fr;gap:3px 18px}.sum{font-size:13px;padding:3px 0}.sum b{white-space:nowrap}\n.allocation{margin-top:8px;flex-wrap:wrap}.alloc-name{display:flex;align-items:center;gap:6px;flex:1;min-width:182px}.alloc-name small{display:block}\n.pay{gap:6px;flex-wrap:wrap}.pay label{font-size:12px}.pay select{font-size:14px;margin-left:4px;min-width:53px;padding:3px 5px}\nprogress{width:100%;height:14px;accent-color:#74e4c4}.center{text-align:center;padding:23px 6px}.empty{grid-column:1/-1;color:#b8cae0;text-align:center;padding:42px 4px}\ndetails{font-size:12px;color:#c0d2e7;margin:10px 0 0}summary{cursor:pointer;color:#9cd1fa}\n@media(max-width:590px){main{padding:6px}header,footer,#body{padding:10px}#controls{grid-template-columns:repeat(2,minmax(0,1fr))}#cards,.bill{grid-template-columns:1fr}section{border-radius:14px;max-height:96dvh}article{padding:8px 10px}header small{display:none}.bar{gap:5px}.allocation{padding:8px}#summary{flex-basis:100%}footer button.go{flex:1}.pay{gap:10px}#controls input{font-size:16px}img{width:44px;height:44px}}\n@media(max-height:520px){section{max-height:97dvh}header,footer{padding-block:6px}header small{display:none}}\n";
+// Game v0.6.354. All six available regions use the same growth step (8).
+// Use the active economy multiplier, not the species' region. Keep both
+// floors and the game's order of operations so boundary levels agree.
+function pkcNextXp(level, rank, mult) {
+  if (!Number.isInteger(level) || level < 1 || level > 100) {
+    throw new RangeError("精灵等级应为 1 至 100 的整数");
+  }
+  if (!Number.isInteger(rank) || rank < 0 || rank > 5) {
+    throw new RangeError("精灵阶数应为 0 至 5 的整数");
+  }
+  if (mult !== 1 && mult !== 1.25 && mult !== 1.35) {
+    throw new RangeError("无法确认当前地区的经验倍率");
+  }
+  if (level === 100) return 0;
+  const base = Math.floor(0.8 * Math.pow(level, 2.4) + 10);
+  const step = (40 ** (1 / 13)) ** (1 / 8);
+  return Math.floor(base * step ** Math.max(0, level - 10) * 3 * mult * 1.5 ** rank);
+}
+
+// Forecast only. Caller must check the badge cap, bag access, available
+// items and rank eligibility. Each entry records the state AFTER one use.
+function pkcCandyPlan(mon, mult, threshold = 5000000) {
+  if (![3000000,4000000,5000000,6000000,7000000].includes(threshold)) throw new RangeError("神奇糖果门槛无效");
+  if (!mon || typeof mon !== "object") throw new TypeError("缺少精灵数据");
+  let {level, rank = 0, xp = 0} = mon;
+  let required = pkcNextXp(level, rank, mult);
+  if (!Number.isSafeInteger(xp) || xp < 0 || (level === 100 ? xp !== 0 : xp >= required)) {
+    throw new RangeError("当前经验与等级不符，请刷新精灵数据");
+  }
+  // Identical regional ace levels make the game's reference XP ratio
+  // equal to mult. The large candy (特大) is distinct from XL.
+  const amount = Math.round(1e6 * 0.6 * mult);
+  const actions = [];
+  let big = 0, rare = 0;
+  while (level < 100 || rank < 5) {
+    let kind;
+    if (level === 100) {
+      kind = "rank";
+      rank++;
+      level = 5;
+      xp = 0;
+      required = pkcNextXp(level, rank, mult);
+    } else {
+      const remaining = required - xp;
+      if (remaining > threshold) {
+        kind = "rare-candy";
+        rare++;
+        xp += remaining;
+      } else {
+        kind = "exp-candy-big";
+        big++;
+        xp += amount;
+      }
+      while (level < 100 && xp >= required) {
+        xp -= required;
+        level++;
+        required = pkcNextXp(level, rank, mult);
+      }
+      if (level === 100) xp = 0;
+    }
+    actions.push({kind, level, rank, xp});
+  }
+  return {big, rare, actions};
+}
+
+// Reserve single-type and manually pinned payments first. The remaining
+// bipartite flow has one source edge per monster and one sink edge per gem.
+function pkcPlanGems(rows, stock, locks = new Map()) {
+  const plans = new Map(), totals = new Map(), free = new Map(), flexible = [];
+  function available(key) {
+    const n = Number(stock?.[key] ?? 0);
+    return Number.isSafeInteger(n) && n >= 0 ? n : 0;
+  }
+  function add(key, n) {
+    if (n) totals.set(key, (totals.get(key) || 0) + n);
+  }
+  for (const {uid, keys, rank} of rows) {
+    if (plans.has(uid)) throw new Error("精灵重复，无法分配属性石");
+    if (!Number.isInteger(rank) || rank < 0 || rank > 5 ||
+        !Array.isArray(keys) || ![1, 2].includes(keys.length) || keys[0] === keys[1] ||
+        keys.some(k => typeof k !== "string" || !k)) throw new Error("精灵等阶或属性石数据无效");
+    const need = 15 - rank * (rank + 1) / 2;
+    const pinned = locks.has(uid);
+    const first = pinned ? locks.get(uid) : need;
+    if (!Number.isInteger(first) || first < 0 || first > need || (keys.length === 1 && first !== need))
+      throw new RangeError("属性石数量必须是 0 到 " + need + " 之间的整数，且合计足够升满阶");
+    const plan = Object.fromEntries(keys.map(k => [k, 0]));
+    plans.set(uid, plan);
+    for (const key of keys) if (!free.has(key)) free.set(key, available(key));
+    if (!pinned && keys.length === 2 && need > 0) {
+      flexible.push({keys, plan, need});
+      continue;
+    }
+    keys.forEach((key, i) => {
+      const n = i === 0 ? first : need - first;
+      plan[key] = n;
+      add(key, n);
+      free.set(key, Math.max(0, free.get(key) - n));
+    });
+  }
+
+  if (flexible.length) {
+    const graph = [[], []], source = 0, sink = 1;
+    const vertex = () => graph.push([]) - 1;
+    function edge(from, to, cap) {
+      const f = {to, cap}, b = {to:from, cap:0};
+      f.rev = b;
+      b.rev = f;
+      graph[from].push(f);
+      graph[to].push(b);
+      return f;
+    }
+    const gemNodes = new Map();
+    for (const [key, have] of free) {
+      const node = vertex();
+      gemNodes.set(key, node);
+      edge(node, sink, have);
+    }
+    // Try the most plentiful type first. Residual edges can move earlier
+    // allocations to another type whenever that enables a fuller solution.
+    for (const row of flexible) {
+      const node = vertex();
+      edge(source, node, row.need);
+      row.order = [...row.keys].sort((a, b) => free.get(b) - free.get(a));
+      row.edges = row.order.map(key => edge(node, gemNodes.get(key), row.need));
+      let left = row.need;
+      for (const key of row.order) {
+        const count = Math.min(left, free.get(key));
+        free.set(key, free.get(key) - count);
+        left -= count;
+      }
+    }
+    const level = new Int32Array(graph.length), cursor = new Int32Array(graph.length);
+    function bfs() {
+      level.fill(-1);
+      level[source] = 0;
+      const q = [source];
+      for (let i = 0; i < q.length; i++) {
+        const from = q[i];
+        for (const {to, cap} of graph[from]) {
+          if (!cap || level[to] !== -1) continue;
+          level[to] = level[from] + 1;
+          q.push(to);
+        }
+      }
+      return level[sink] !== -1;
+    }
+    function send(from, limit) {
+      if (from === sink) return limit;
+      for (; cursor[from] < graph[from].length; cursor[from]++) {
+        const e = graph[from][cursor[from]];
+        if (!e.cap || level[e.to] !== level[from] + 1) continue;
+        const pushed = send(e.to, Math.min(limit, e.cap));
+        if (pushed) {
+          e.cap -= pushed;
+          e.rev.cap += pushed;
+          return pushed;
+        }
+      }
+      return 0;
+    }
+    while (bfs()) {
+      cursor.fill(0);
+      while (send(source, Infinity)) { /* Finish this level graph. */ }
+    }
+    for (const {order, plan, need, edges} of flexible) {
+      // Unmatched demand stays visible as a shortfall, never a partial plan.
+      const unpaid = need - edges[0].rev.cap - edges[1].rev.cap;
+      for (let i = 0; i < order.length; i++) {
+        const n = edges[i].rev.cap + (i === 0 ? unpaid : 0);
+        plan[order[i]] = n;
+        add(order[i], n);
+      }
+    }
+  }
+  const missing = new Map();
+  for (const [key, required] of totals) {
+    const gap = required - available(key);
+    if (gap > 0) missing.set(key, gap);
+  }
+  return {ok:!missing.size, plans, totals:Object.fromEntries(totals), missing:Object.fromEntries(missing)};
+}
+
+// Same-type rankings compare all species at level 100 without rank or taste.
+// Rates use effective accuracy and power from the existing simulator.
+const pkcTrainTypes = "normal fire water grass electric ice fighting poison ground flying psychic bug rock ghost dragon dark steel fairy".split(" ");
+const pkcTypeKeys = sp => [...new Set(Array.from(sp?.types || []).slice(0,sp?.numTypes).map(i=>pkcTrainTypes[i]).filter(Boolean))];
+const pkcNeed = rank => 15 - rank*(rank+1)/2;
+const pkcCount = v => Number.isSafeInteger(v) && v>0 ? v : 0;
+const pkcScoreCache = new WeakMap();
+function pkcTrainScores(gd, mods, save) {
+  const core = mods.team_rec_core;
+  const bonuses = core.computeRegionShinyBonuses(save,gd);
+  function metric(sp,shiny) {
+    const bonus = bonuses[core.speciesRegion(core.baseSpeciesId(sp.id,gd))] ?? gd.cfg.shinyStatBonus;
+    const st = mods.battle_sim.calcStats(gd,sp,{id:sp.id,rank:0,shiny,shinyBonus:bonus},100,false);
+    const scores = new Map();
+    for (const move of sp.learnDamaging || []) {
+      const t=move.type;
+      if (move.level>100 || !sp.types.includes(t) || t<0 || gd.moves[move.moveIdx]?.blacklisted) continue;
+      const power = move.effPower * (move.effAcc/100) * 1.5 * (move.isPhys ? st.atk : st.spa);
+      if (power>0 && power>(scores.get(t)?.power||0))
+        scores.set(t,{type:pkcTrainTypes[t],power,overall:power*st.hp*(st.def+st.spd)});
+    }
+    return Array.from(scores.values());
+  }
+  let charts=pkcScoreCache.get(gd);
+  if(!charts) {
+    charts=Object.fromEntries(pkcTrainTypes.map(k=>[k,{overall:[],power:[]}]));
+    for(const id of gd.allSpeciesIds) {
+      const sp=gd.getSpecies(id);
+      if(!sp) continue;
+      for(const x of metric(sp,false)) for(const k of ["overall","power"]) charts[x.type][k].push(x[k]);
+    }
+    for(const chart of Object.values(charts)) for(const list of Object.values(chart))list.sort((a,b)=>b-a);
+    pkcScoreCache.set(gd,charts);
+  }
+  const cache=new Map();
+  return (sp,shiny)=>{
+    if (!sp) return [];
+    const key=sp.id+":"+Number(shiny);
+    if (!cache.has(key)) {
+      const scores=metric(sp,shiny);
+      for(const item of scores) for(const k of ["overall","power"]) {
+        const list=charts[item.type][k];
+        let i=0;
+        while(i<list.length && list[i]>item[k]) i++;
+        item[k+"Rank"]=i+1;
+        item[k+"Score"]=list.length ? item[k]/list[0]*100 : 0;
+      }
+      cache.set(key,scores);
+    }
+    return cache.get(key);
+  };
+}
+function pkcTrainSnapshot({save,isLive},gd,mods,owned,nameOf,dexOf) {
+  if (!save?.mons || !gd?.getSpecies || !mods?.team_rec_core) throw Error("等待游戏数据载入，请稍后刷新列表");
+  const core=mods.team_rec_core, rate=core.resolveRegionXpMult(save);
+  const rateMon=pkcTrainScores(gd,mods,save);
+  const available=new Set(Array.from(save.mons,m=>String(m?.uid)));
+  const busy=core.collectBusyUids(save);
+  const rows=new Map();
+  for (const m of owned(save)) {
+    if (m.uid==null || m.lent || String(m.uid).startsWith("f:")) continue;
+    const uid=String(m.uid),id=m.id,level=m.level,rank=m.rank??0,xp=m.xp??0,shiny=!!m.shiny;
+    if ((rank===5 && level===100) || rows.has(uid)) continue;
+    const sp=gd.getSpecies(id),types=pkcTypeKeys(sp);
+    const tier=sp?.tier, grade=tier===5?4:Math.min(3,tier);
+    const keys=types.map(t=>t+":"+grade);
+    const cap=core.computeEffectiveLevelCapForMon(save,m);
+    let reason="";
+    if (!available.has(uid) || busy.has(uid)) reason="外出或交换中";
+    else if (!core.isMonAllowedByLink(m,save)) reason="当前地区背包不可用";
+    else if (!Number.isInteger(cap) || cap<100) reason="等级上限 "+cap;
+    else if (!sp || !keys.length || !Number.isInteger(grade) || grade<0) reason="缺少属性数据";
+    else if (!Number.isInteger(rank)||rank<0||rank>5||!Number.isInteger(level)||level<1||level>100) reason="等级数据异常";
+    const num=sp?.num||id;
+    const label=String(nameOf(id)||sp?.nameZh||"#"+id);
+    rows.set(uid,{uid,id,num,shiny,level,rank,xp,label,types,keys,grade,reason,
+      dex:String(dexOf(id)), mult:rate, scores:rateMon(sp,shiny),fav:!!m.fav,team:save.team?.includes(m.uid),
+      rarity:sp?.isLegOrMyth||sp?.legendary||sp?.mythical||tier>=3?3:tier,
+      canEvolve:rank===0&&!!gd.evoTargets?.get(id)?.length});
+  }
+  return {isLive,rows,stock:{...save.under?.gems},big:pkcCount(save.items?.["exp-candy-big"]),rare:pkcCount(save.items?.["rare-candy"])};
+}
+function pkcTrainFilter(rows,filter,selected) {
+  const {sort,type,prog,rare,shiny}=filter, q=filter.q.trim().toLowerCase().replace(/^#/,"");
+  const rank=sort+"Rank",points=sort+"Score",other=sort==="power"?"overallRank":"powerRank";
+  const compare=(a,b)=>(a?.[rank]??1e6)-(b?.[rank]??1e6)||(b?.[points]||0)-(a?.[points]||0);
+  const result=[];
+  for(const row of rows.values()) {
+    if(prog==="open"&&row.rank>=5 || prog==="finish"&&!(row.rank===5&&row.level<100) ||
+       prog==="ranked"&&!(row.rank>0&&row.level<100) || prog==="picked"&&!selected.has(row.uid) ||
+       prog==="team"&&!row.team || prog==="fav"&&!row.fav) continue;
+    if(type && !row.types.includes(type) || rare!=="" && row.rarity!==Number(rare) ||
+       shiny!=="" && row.shiny!==(shiny==="yes"))continue;
+    if(q && ![row.label,row.dex,String(row.num),String(row.id)].some(v=>v.toLowerCase().includes(q)))continue;
+    const list=type ? row.scores.filter(s=>s.type===type) : row.scores;
+    result.push({...row,best:list.slice().sort((a,b)=>compare(a,b)||row.types.indexOf(a.type)-row.types.indexOf(b.type))[0]});
+  }
+  return result.sort((a,b)=>compare(a.best,b.best)||(a.best?.[other]??1e6)-(b.best?.[other]??1e6)||a.num-b.num||b.level-a.level);
+}
+function pkcTrainQuote(snap,selected,locks,threshold,withActions=false) {
+  const rows=[];
+  let big=0,rare=0,stones=0;
+  for (const uid of selected) {
+    const row=snap.rows.get(uid);
+    if (!row || row.reason) throw Error(row?row.label+" · "+row.reason:"有精灵状态变化，请刷新列表");
+    const forecast=pkcCandyPlan(row,row.mult,threshold);
+    const need=pkcNeed(row.rank);
+    big+=forecast.big;rare+=forecast.rare;stones+=need;
+    rows.push({...row,need,big:forecast.big,rare:forecast.rare,threshold,actions:withActions?forecast.actions:null});
+  }
+  const gems=pkcPlanGems(rows,snap.stock,locks);
+  for(const row of rows)row.payments=gems.plans.get(row.uid);
+  const gaps={...gems.missing};
+  if(big>snap.big)gaps.big=big-snap.big;
+  if(rare>snap.rare)gaps.rare=rare-snap.rare;
+  const signature=JSON.stringify(rows.map(r=>[r.uid,r.id,r.shiny,r.rank,r.level,r.xp,r.mult,r.big,r.rare,r.payments,r.threshold]));
+  return {rows,stones,big,rare,totals:gems.totals,gaps,signature,ok:!!rows.length&&snap.isLive&&!Object.keys(gaps).length};
+}
+
+// All inventory changes are made by the game's own card and rank controls.
+// Never repeat a click whose effects were not observed.
+async function pkcRunTraining({doc,win,rows,live,locate,stopped,progress}) {
+  if (pkcRunTraining.busy) throw new Error("已有培养任务正在执行");
+  const cardSel = "#modal-root.open .mon-modal .mon-card";
+  const rankSel = "#modal-root.open .rk-modal:not(.lgp-modal)";
+  const fxSel = ".gd-fx.rk-fx";
+  const total = rows.reduce((n,r) => n+r.actions.length,0);
+  const wantItems = {"exp-candy-big":0,"rare-candy":0}, wantGems = Object.create(null);
+  let card = null, rankDialog = null, done = 0, doneMons = 0, interrupted = false;
+  const must = (ok,message) => { if (!ok) throw new Error(message); };
+  const usable = el => el?.isConnected && !el.disabled && !el.closest("[hidden]") &&
+    el.getAttribute("aria-disabled") !== "true";
+  const count = el => {
+    const text = el?.textContent?.trim() || "";
+    return /^\d+$/.test(text) ? Number(text) : -1;
+  };
+  const changed = ev => {
+    if (ev.type==="visibilitychange" ? doc.hidden :
+        ev.isTrusted && (ev.type==="keydown" ? ["ArrowLeft","ArrowRight","Escape","Enter"," "].includes(ev.key)
+          : ev.target?.closest?.("#modal-root, #tabs, #pc-grid, #team-slots"))) interrupted = true;
+  };
+  function guard() {
+    must(!stopped() && !interrupted && !doc.hidden,"已停止培养，请检查当前进度");
+    must(doc.querySelector("#screen-team.active") && !doc.querySelector("#evt-pick.open, .mvd-root:not(.out)"),
+      "请留在队伍 / 电脑页面并关闭其他弹窗");
+  }
+  function checkState(row,expected,save) {
+    const mon = save.mons.find(m=>String(m?.uid)===row.uid);
+    must(mon && !mon.lent && mon.id===row.id && !!mon.shiny===!!row.shiny,
+      row.label+" 的身份或形态变化，请重新选择");
+    must(mon.level===expected.level && (mon.rank??0)===expected.rank && (mon.xp??0)===expected.xp,
+      row.label+" 的等级、阶数或经验发生变化，请重新计算");
+  }
+  function checkStock(save) {
+    for (const [k,n] of Object.entries(wantItems)) must((save.items?.[k]??0)>=n,"糖果库存已变化，请重新计算");
+    for (const [k,n] of Object.entries(wantGems)) must((save.under?.gems?.[k]??0)>=n,"属性石库存已变化，请重新分配");
+  }
+  function frame() {
+    return new Promise(resolve=>{
+      const id=win.requestAnimationFrame(()=>{win.clearTimeout(timer);resolve();});
+      const timer=win.setTimeout(()=>{win.cancelAnimationFrame(id);resolve();},180);
+    });
+  }
+  async function until(test,message,timeout=3200) {
+    const end=Date.now()+timeout;
+    do {
+      guard();
+      const value=test();
+      if (value) return value;
+      await frame();
+    } while (Date.now()<end);
+    throw new Error(message);
+  }
+  function verifyCard(row,expected,opening=false) {
+    must(card && card.isConnected && doc.querySelector(cardSel)===card,"详情卡已变化，已停止");
+    if (opening) {
+      const src=card.querySelector(".dc-hero .w img")?.getAttribute("src")||"";
+      const id=/\/(\d+)\.(?:gif|png|webp)(?:[?#]|$)/i.exec(src);
+      const lv=Number(/\d+/.exec(card.querySelector(".dc-facts .lvl")?.textContent||"")?.[0]);
+      must(id && Number(id[1])===row.id && !!card.querySelector(".dc-twait")===!!row.shiny &&
+        lv===expected.level,"无法确认详情卡对应的精灵，未继续操作");
+    }
+    if (expected.level<100) {
+      const label=card.querySelector(".dc-xp .xpbar > span")?.textContent||"";
+      const parts=label.split("/").map(part=>part.replace(/[^0-9]/g,""));
+      must(parts.length===2 && parts[0] && parts[1] && +parts[0]===expected.xp &&
+        +parts[1]===pkcNextXp(expected.level,expected.rank,row.mult),
+        "当前经验或等级上限与计划不符，请核对地区、徽章和经验倍率");
+    }
+  }
+  async function open(row) {
+    const target=await locate(row);
+    guard();
+    must(!doc.querySelector("#modal-root.open, "+fxSel),"请先关闭其他游戏弹窗");
+    must(target?.isConnected && target.matches("#pc-grid .pc-cell, #team-slots .slot.filled") &&
+      !target.matches("[data-out], .ug-out, .ghost") && target.dataset.uid===row.uid,
+      "找不到 "+row.label+"，请检查电脑筛选和外出状态");
+    checkState(row,row,live());
+    target.click();
+    card=await until(()=>doc.querySelector(cardSel),"游戏没有打开精灵详情");
+    verifyCard(row,row,true);
+  }
+  function feed(row,prev,step) {
+    guard();
+    verifyCard(row,prev);
+    const save=live(), key=step.kind;
+    checkState(row,prev,save);
+    checkStock(save);
+    const needed=pkcNextXp(prev.level,prev.rank,row.mult)-prev.xp;
+    must(key===(needed>(row.threshold??5000000)?"rare-candy":"exp-candy-big"),"糖果类型与经验需求不符");
+    const buttons=Array.from(card.querySelectorAll(".dc-candies > button.dc-candy:not(.dc-candy-max)"))
+      .filter(b=>b.querySelector("img")?.getAttribute("src")==="assets/items/"+key+".png");
+    must(buttons.length===1 && usable(buttons[0]),"糖果按钮不可用，请检查库存、地区和等级上限");
+    const stock=save.items[key];
+    // Native detail===0 click spends exactly one; pointerdown starts auto-repeat.
+    buttons[0].click();
+    const after=live();
+    checkState(row,step,after);
+    must((after.items?.[key]??0)===stock-1,"无法核实糖果扣除数量，已停止");
+    wantItems[key]--;
+  }
+  async function ascend(row,prev,step,left) {
+    const rankButton=await until(()=>{
+      verifyCard(row,prev);
+      return card.querySelector(".more-actions button.rk-btn");
+    },"没有出现升阶按钮，请确认是否已解锁升阶");
+    must(usable(rankButton),"暂时无法升阶 "+(rankButton.title||row.label));
+    checkState(row,prev,live());
+    rankButton.click();
+    card=null;
+    rankDialog=await until(()=>doc.querySelector(rankSel),"升阶确认框没有出现");
+    must(rankDialog.querySelector(".rk-q .rk-say"),"无法识别升阶确认框");
+    const gems=Array.from(rankDialog.querySelectorAll(".rk-gems .rk-g[data-k]"));
+    const before=live(), pay={}, stock={};
+    checkState(row,prev,before);
+    checkStock(before);
+    let need=step.rank;
+    for(const key of row.keys) {
+      stock[key]=before.under?.gems?.[key]??0;
+      pay[key]=Math.min(need,left[key]??0);
+      need-=pay[key];
+    }
+    must(!need && gems.length===row.keys.filter(k=>stock[k]>0).length &&
+      row.keys.every(k=>gems.filter(el=>el.dataset.k===k).length===(stock[k]>0?1:0)),
+      "升阶属性石种类与预览不一致");
+    for(const el of gems) {
+      const n=pay[el.dataset.k], number=el.querySelector(".rk-cnt");
+      if (gems.length>1) {
+        must(count(number)===0,"升阶选择已被更改");
+        const plus=el.querySelector('button[data-d="1"]');
+        for(let i=0;i<n;i++) {
+          must(usable(plus) && count(number)===i,"属性石数量无法调整");
+          plus.click();
+        }
+      }
+    }
+    const submit=rankDialog.querySelector(".modal-actions .btn.gold");
+    guard();
+    must(doc.querySelector(rankSel)===rankDialog && usable(submit) &&
+      gems.every(el=>count(el.querySelector(".rk-cnt"))===pay[el.dataset.k]),
+      "属性石分配未通过校验，已停止");
+    checkState(row,prev,live());
+    submit.click();
+    rankDialog=null;
+    const clicked=new Set();
+    card=await until(()=>{
+      const fx=doc.querySelector(fxSel);
+      if (fx) {
+        for (const sel of [".rk-ok",".rk-skip"]) {
+          const btn=fx.querySelector(sel);
+          if (usable(btn) && !clicked.has(btn)) {clicked.add(btn);btn.click();break;}
+        }
+        return null;
+      }
+      return doc.querySelector(cardSel);
+    },"升阶结果未确认，请检查游戏提示",16000);
+    const after=live();
+    checkState(row,step,after);
+    verifyCard(row,step,true);
+    for(const k of row.keys) {
+      must((after.under?.gems?.[k]??0)===stock[k]-pay[k],"消耗的属性石数量与计划不一致");
+      left[k]-=pay[k]; wantGems[k]-=pay[k];
+    }
+  }
+  function closeOwned() {
+    if (rankDialog && doc.querySelector(rankSel)===rankDialog) rankDialog.querySelector(".modal-actions .btn.ghost")?.click();
+    if (card && doc.querySelector(cardSel)===card) card.querySelector(".dc-x")?.click();
+    card=null; rankDialog=null;
+  }
+  const events=["keydown","pointerdown","visibilitychange"];
+  pkcRunTraining.busy=true;
+  try {
+    guard();
+    const start=live(), seen=new Set();
+    for(const row of rows) {
+      must(!seen.has(row.uid) && !row.uid.startsWith("f:"),"精灵重复或不可培养");
+      seen.add(row.uid);
+      checkState(row,row,start);
+      const last=row.actions.at(-1);
+      must(last?.rank===5 && last.level===100,"培养计划不完整");
+      let amount=0;
+      for(const key of row.keys) {
+        const n=row.payments[key]??0;
+        must(Number.isInteger(n) && n>=0,"属性石数量无效");
+        wantGems[key]=(wantGems[key]||0)+n; amount+=n;
+      }
+      must(amount===15-row.rank*(row.rank+1)/2,"属性石总量不匹配");
+      for(const a of row.actions) if(a.kind!=="rank") {
+        must(Object.hasOwn(wantItems,a.kind),"培养计划包含未知道具");
+        wantItems[a.kind]++;
+      }
+    }
+    checkStock(start);
+    for(const event of events) doc.addEventListener(event,changed,true);
+    for(const row of rows) {
+      progress(done,total,row.label,doneMons);
+      await open(row);
+      let prev=row, burst=0;
+      const left={...row.payments};
+      for(const step of row.actions) {
+        if(step.kind==="rank") {
+          must(prev.level===100 && step.rank===prev.rank+1 && step.level===5,"升阶顺序异常");
+          await ascend(row,prev,step,left);
+        } else feed(row,prev,step);
+        done++; prev=step;
+        if (++burst>=6 || step.kind==="rank" || step.level===100) {
+          burst=0; progress(done,total,row.label,doneMons); await frame();
+        }
+      }
+      checkState(row,prev,live());
+      closeOwned();
+      doneMons++;
+      progress(done,total,row.label,doneMons);
+      await frame();
+    }
+    return {done,total,doneMons};
+  } finally {
+    for(const event of events) doc.removeEventListener(event,changed,true);
+    try { closeOwned(); } finally { pkcRunTraining.busy=false; }
+  }
+}
+
+function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexOf,sprite,rootButton,closeTools,locked,shared}) {
+  if (doc.getElementById("pkc-raise-host")) return;
+  const host=doc.createElement("div");
+  host.id="pkc-raise-host";
+  doc.body.appendChild(host);
+  const shell=host.attachShadow({mode:"closed"});
+  const esc=v=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const cn=mods.team_rec_core.TYPE_ZH;
+  const gradeNames=["普通","少见","稀有","传说","至尊"];
+  const gemLabel=k=>{
+    if(k==="big")return "经验糖果特大";
+    if(k==="rare")return "神奇糖果";
+    const [type,grade]=k.split(":");
+    return gradeNames[grade]+" · "+cn[type]+"石";
+  };
+  const fmt=n=>Number(n).toLocaleString("zh-CN");
+  const options=entries=>entries.map(([k,v])=>'<option value="'+esc(k)+'">'+esc(v)+'</option>').join("");
+  const pick=(title,key,choices)=>'<label>'+title+'<select id="'+key+'">'+options(choices)+'</select></label>';
+  const button=(op,txt,cls="",disabled=false)=>'<button type="button" data-op="'+op+'" class="'+cls+'"'+(disabled?' disabled':'')+'>'+txt+'</button>';
+  shell.innerHTML='<style>'+PKC_TRAIN_CSS+'</style><main hidden><section role="dialog" aria-modal="true" aria-labelledby="title">'+
+    '<header><div><h2 id="title">批量培养</h2><small id="caption">目标为 ★5 · Lv.100</small></div><div class="title">'+button("refresh","刷新")+button("close","关闭")+'</div></header>'+
+    '<div id="body"><div id="picker"><div id="controls">'+
+    '<label>搜索<input type="search" autocomplete="off" id="q" placeholder="精灵名 / 图鉴编号"></label>'+
+    pick("排序","sort",[["overall","综合排名"],["power","威力排名"]])+
+    pick("进度","prog",[["","全部未完成"],["open","可升阶（未满阶）"],["finish","已满阶未满级"],["ranked","已升阶未满级（★1–5）"],["picked","仅看已选"],["team","当前队伍"],["fav","已收藏"]])+
+    pick("稀有度","rare",[["","全部"],["0","常见"],["1","少见"],["2","稀有"],["3","传说 / 幻兽"]])+
+    pick("属性","type",[["","全部"],...pkcTrainTypes.map(k=>[k,cn[k]])])+
+    pick("闪光","shiny",[["","全部"],["yes","闪光"],["no","非闪光"]])+
+    '</div><div class="bar"><span id="found"></span>'+button("page","全选本页")+button("clear","清空已选")+button("first","升阶首选")+'</div>'+
+    '<div id="cards"></div><div class="nav" id="pages"></div>'+
+    '<details><summary>评分与培养规则</summary><p>以辅助工具内置图鉴为基准，按 100 级、0 阶、无口味加成计算，同属性比较，计入个体闪光加成。威力按本系输出估算，综合还考虑生命和双防。双属性优先显示对应榜单中表现更好的属性，筛选后显示所选属性。</p>'+
+    '<p>100 级升阶后回到 5 级，循环到 ★5 满级。升下一级还差的经验超过门槛才用神奇糖果，否则只用特大，不自动购买、合成或使用其他糖果。</p></details></div>'+
+    '<div id="detail" hidden></div><div id="notice" role="status" hidden class="warning"></div></div>'+
+    '<footer><div id="summary"></div><div id="commands" class="title"></div></footer></section></main>';
+  const $=s=>shell.querySelector(s), main=$("main"),body=$("#body");
+  const selected=new Set(),locks=new Map();
+  const filter={q:"",type:"",prog:"",shiny:"",rare:"",sort:"overall"};
+  let snap,mode="list",page=0,visible=[],limit=5000000,quote=null,cancelled=false,ack=false;
+  let checkTarget=null;
+  const getData=()=>pkcTrainSnapshot(read(),gameData(),mods,owned,nameOf,dexOf);
+  const pic=r=>'<img alt="" src="'+esc(sprite(r.id,r.shiny))+'">';
+  const display=r=>'<b>'+esc(r.label)+(r.shiny?' <span class="gold">✦ 闪光</span>':'')+'</b><small>'+esc(r.dex)+' · Lv.'+r.level+' · ★'+r.rank+(r.team?' · 队伍':'')+(r.fav?' · ♥':'')+'</small>';
+  function notice(message="") {
+    $("#notice").textContent=message;$("#notice").hidden=!message;
+  }
+  function state(next,title,caption) {
+    mode=next;
+    $("#picker").hidden=next!=="list";
+    $("#detail").hidden=next==="list";
+    $("#title").textContent=title;$("#caption").textContent=caption;
+    $('[data-op="close"]').hidden=next==="run";
+    $('[data-op="refresh"]').hidden=next!=="list";
+    notice();
+  }
+  function readFresh() {
+    const s=getData();
+    for (const uid of selected) {
+      const newer=s.rows.get(uid),older=snap?.rows?.get(uid);
+      if(!newer || newer.reason || (older && (older.id!==newer.id || older.shiny!==newer.shiny))){
+        selected.delete(uid);locks.delete(uid);
+      }else if(older && older.rank!==newer.rank)locks.delete(uid);
+    }
+    snap=s;
+  }
+  function oneQuote(r) {return pkcTrainQuote(snap,new Set([r.uid]),locks,limit);}
+  function renderList() {
+    state("list","批量培养","目标 ★5 · Lv.100　勾选跨页保留");
+    visible=pkcTrainFilter(snap.rows,filter,selected);
+    const pages=Math.max(1,Math.ceil(visible.length/6));
+    page=Math.min(pages-1,Math.max(0,page));
+    const slice=visible.slice(page*6,page*6+6);
+    $("#found").textContent=visible.length+" 只 · 已选 "+selected.size;
+    $('[data-op="clear"]').disabled=!selected.size;
+    $('[data-op="page"]').disabled=!slice.some(r=>!r.reason);
+    $('[data-op="first"]').disabled=!slice.some(r=>!r.reason);
+    $("#cards").innerHTML=slice.map((r,index)=>{
+      const m=r.best,on=selected.has(r.uid);
+      const score=m?'<div class="stats"><span>本系 <b>'+cn[m.type]+'</b></span>'+
+        '<span class="'+(filter.sort==="overall"?"best":"")+'">综合 #'+m.overallRank+' · '+m.overallScore.toFixed(1)+'</span>'+
+        '<span class="'+(filter.sort==="power"?"best":"")+'">威力 #'+m.powerRank+' · '+m.powerScore.toFixed(1)+'</span></div>':
+        '<div class="stats">暂无'+(filter.type?cn[filter.type]+"系":"本系")+'输出排名</div>';
+      return '<article class="'+(on?'on ':'')+(r.reason?'off':'')+'"><label class="pick"><input type="checkbox" data-index="'+index+'"'+(on?' checked':'')+(r.reason?' disabled':'')+'>'+pic(r)+'<span>'+display(r)+'</span></label>'+score+
+        '<div class="stats"><span>'+esc(r.types.map(k=>cn[k]).join(" / "))+' · '+(r.rank===5?"仅补等级":(gradeNames[r.grade]||"")+"石 × "+pkcNeed(r.rank))+'</span>'+
+        (r.reason?'<span class="bad">'+esc(r.reason)+'</span>':button("one-"+index,"升阶资源","tiny"))+'</div></article>';
+    }).join("")||'<div class="empty">没有符合条件的精灵</div>';
+    $("#pages").innerHTML=button("prev","上一页","",!page)+'<span>'+(page+1)+' / '+pages+'</span>'+button("next","下一页","",page>=pages-1);
+    if(!snap.isLive)notice("只读预览 · 等待实时存档就绪后请点刷新");
+    else if(locked())notice("原辅助工具已暂停自动操作，当前只提供预览。");
+    quote=null;
+    if(selected.size) try {quote=pkcTrainQuote(snap,selected,locks,limit);}catch(err){notice(err.message);}
+    $("#summary").innerHTML='<strong>已选 '+selected.size+' 只</strong>　目标 ★5 满级'+(quote?'<small>特大 '+fmt(quote.big)+' · 神奇 '+fmt(quote.rare)+' · 属性石 '+fmt(quote.stones)+(Object.keys(quote.gaps).length?' <span class="bad">有缺口</span>':'')+'</small>':'<small>仅列出未满阶或未满级的精灵</small>');
+    $("#commands").innerHTML=button("review","核对用量","go",!quote);
+  }
+  function renderReview(target,reset=true) {
+    checkTarget=target;
+    if(reset){ack=false;body.scrollTop=0;}
+    const group=target?new Set([target]):selected;
+    if(!group.size){renderList();return;}
+    quote=pkcTrainQuote(snap,group,locks,limit);
+    const q=quote;
+    state("review",target?"单只培养":"核对培养用量",q.rows.length+" 只 · 按勾选顺序升至 ★5 满级");
+    const lack=Object.keys(q.gaps);
+    const line=(key,n,have)=>'<div class="sum'+(n>have?' bad':'')+'"><span>'+esc(gemLabel(key))+'</span><b>'+fmt(n)+' / '+fmt(have)+'</b></div>';
+    const bill=line("big",q.big,snap.big)+line("rare",q.rare,snap.rare)+Object.entries(q.totals).sort().map(([k,n])=>line(k,n,pkcCount(snap.stock[k]))).join("");
+    const warning=q.rows.filter(r=>r.canEvolve);
+    const block=!snap.isLive?"没有可用的实时存档，请返回刷新。":locked()?"辅助工具已暂停自动操作。":lack.length?"还缺 "+lack.map(k=>gemLabel(k)+" × "+fmt(q.gaps[k])).join("，"):"";
+    const savedY=body.scrollTop;
+    $("#detail").innerHTML='<div class="title"><b>神奇糖果门槛</b><select aria-label="神奇糖果门槛" id="limit">'+[3,4,5,6,7].map(n=>'<option value="'+n+'"' +(limit===n*1e6?" selected":"")+'>'+n+'00 万</option>').join("")+'</select></div>'+
+      '<p class="hint">距离下一级还差超过 '+fmt(limit)+' 经验时用神奇糖果，其余只用特大。</p>'+
+      '<h3>整批资源 <small>需要 / 持有</small></h3><div class="bill">'+bill+'</div>'+
+      (block?'<div class="warning bad">'+esc(block)+'</div>':'')+
+      '<div class="bar"><b>分配属性石 · 共 '+q.stones+' 颗</b>'+button("balance","重新自动分配")+'</div><small>调整一边会自动补齐另一边。手动分配优先保留，其他精灵按剩余库存调整。</small>'+
+      q.rows.map((r,i)=>{
+        const controls=r.keys.map((k,j)=>{
+          if(r.keys.length===1)return '<b>'+cn[r.types[j]]+'石 × '+r.need+'</b>';
+          return '<label>'+cn[r.types[j]]+'石<select aria-label="'+esc(r.label+cn[r.types[j]]+"石数量")+'" data-gem="'+i+'" data-side="'+j+'">'+Array.from({length:r.need+1},(_,n)=>'<option'+(n===r.payments[k]?' selected':'')+' value="'+n+'">'+n+'</option>').join("")+'</select></label>';
+        }).join("");
+        return '<div class="allocation"><div class="alloc-name">'+pic(r)+'<div>'+display(r)+'<small>特大 '+r.big+' · 神奇 '+r.rare+(r.need?' · '+gradeNames[r.grade]+'石 '+r.need+' 颗':'')+'</small></div></div><div class="pay">'+
+          (r.need?controls+(locks.has(r.uid)?button("free-"+i,"恢复自动"):""):"仅补等级")+'</div></div>';
+      }).join("")+
+      '<div class="warning">确认后会依次使用游戏道具，已消耗的材料不能撤销。请保持前台，勿同时使用其他助手。'+
+      (q.stones?'<br><b>升阶后无法再进化。</b>每次升阶会回到 5 级，随后继续升级。':'')+
+      (warning.length?'<p>存在进化路线的精灵包括 '+warning.map(r=>esc(r.label)).join("、")+'。要保留进化机会，请先取消勾选。</p><label><input id="ack" type="checkbox" '+(ack?'checked':'')+'> 我确认按当前形态升阶</label>':'')+'</div>';
+    body.scrollTop=savedY;
+    $("#summary").innerHTML='<strong>'+q.rows.length+' 只 · ★5 满级</strong><small class="'+(block?"bad":"ok")+'">'+(block?(lack.length?"库存不足，不能执行":"只读预览"):"材料充足")+'</small>';
+    $("#commands").innerHTML=button("back","返回")+button("start","确认升满","go",!!block||(!ack&&!!warning.length));
+  }
+  function showError(error) {
+    notice(error?.message||"操作失败，请刷新后重试");
+    body.scrollTop=body.scrollHeight;
+    const start=$('[data-op="start"]');if(start)start.disabled=true;
+  }
+  function openList(){
+    if(!main.hidden)return;
+    closeTools();
+    main.hidden=false;
+    selected.clear();locks.clear();page=0;checkTarget=null;
+    filter.prog="";$("#prog").value="";
+    try {readFresh();renderList();body.scrollTop=0;}
+    catch(error){state("error","批量培养","数据暂不可用");$("#detail").textContent="";$("#summary").textContent="";$("#commands").innerHTML=button("refresh","重新读取");showError(error);}
+  }
+  function close(){if(mode!=="run"){main.hidden=true;$("#cards").textContent="";$("#detail").textContent="";snap=null;quote=null;visible=[];selected.clear();locks.clear();}}
+  async function run() {
+    if(mode!=="review" || !quote?.ok || locked() || $('[data-op="start"]')?.disabled)return;
+    const previous=quote.signature;
+    const group=checkTarget?new Set([checkTarget]):selected;
+    const fresh=getData(),confirmed=pkcTrainQuote(fresh,group,locks,limit,true);
+    if(!confirmed.ok || previous!==confirmed.signature) {
+      snap=fresh;renderReview(checkTarget);
+      notice("等级、库存或分配已变化，请重新核对再确认。");return;
+    }
+    if(confirmed.rows.some(r=>r.canEvolve)&&!ack)return;
+    cancelled=false;
+    state("run","培养进行中","请保持游戏在前台");
+    $("#commands").innerHTML=button("stop","停止","stop");
+    $("#detail").innerHTML='<div class="center"><h3 id="current">正在检查队伍和库存</h3><progress id="meter" max="1" value="0"></progress><p id="steps" class="hint"></p></div>';
+    $("#summary").textContent="准备开始";
+    let doneMons=0,doneSteps=0,fail="";
+    const startSave=read().save;
+    const live=()=>{
+      const current=read();
+      if(!current.isLive || current.save!==startSave || locked())throw Error("实时存档发生切换或操作已暂停");
+      return current.save;
+    };
+    const stopped=()=>cancelled||main.hidden||!host.isConnected||doc.hidden;
+    const progress=(done,total,label,finished)=>{
+      doneMons=finished;doneSteps=done;
+      $("#current").textContent=label;
+      $("#meter").value=done/total;
+      $("#steps").textContent=fmt(done)+" / "+fmt(total)+" 步";
+      $("#summary").textContent="已完成 "+finished+" / "+confirmed.rows.length+" 只";
+    };
+    let grid,y,top;
+    try{
+      if(doc.hidden || doc.querySelector("#modal-root.open"))throw Error("请先关闭游戏弹窗并保持页面可见");
+      await showTeam();
+      grid=doc.getElementById("pc-grid");y=win.scrollY;top=grid?.scrollTop;
+      const locate=async r=>{
+        const id=shared.cssEscape(r.uid);
+        const target=doc.querySelector('#team-slots .slot.filled[data-uid="'+id+'"]')||
+          doc.querySelector('#pc-grid .pc-cell[data-uid="'+id+'"]:not([data-out])');
+        if(target)return target;
+        if(!grid||stopped())return null;
+        return shared.findPcCellWithScroll(doc,win,grid,r.uid);
+      };
+      // Check that active PC filters do not hide a later member of the batch
+      // before committing the first item. Virtualized cells must be re-found.
+      if(confirmed.rows.length>1){
+        const found=new Set();
+        const collect=()=>{for(const node of doc.querySelectorAll("#pc-grid .pc-cell[data-uid]:not([data-out]):not(.ghost), #team-slots .slot.filled[data-uid]"))found.add(node.dataset.uid);};
+        collect();
+        for(const r of confirmed.rows){
+          if(stopped())throw Error("已停止检查");
+          if(found.has(r.uid))continue;
+          $("#current").textContent="检查能否打开 "+r.label;
+          const node=await locate(r);
+          if(!node?.isConnected || node.dataset.uid!==r.uid || node.matches("[data-out],.ghost,.ug-out"))
+            throw Error("未找到 "+r.label+"，请清除游戏电脑页的搜索和筛选后重试");
+          collect();
+        }
+      }
+      await pkcRunTraining({doc,win,rows:confirmed.rows,locate,live,stopped,progress});
+    }catch(error){fail=error?.message||"未能完成培养";}
+    finally{if(grid?.isConnected&&Number.isFinite(top))grid.scrollTop=top;if(Number.isFinite(y))win.scrollTo(0,y);}
+    state("result",fail?"培养已停止":"培养完成",fail?"请检查游戏当前状态":"已按游戏实际结果核对");
+    $("#detail").innerHTML='<div class="center"><h3 class="'+(fail?'warn':'ok')+'">完成 '+doneMons+' / '+confirmed.rows.length+' 只</h3><p>已确认 '+fmt(doneSteps)+' 步</p>'+
+      (fail?'<p class="bad">'+esc(fail)+'</p><p class="hint">已生效的步骤会保留。请核对游戏状态再继续。</p>':'<p>所选精灵已达到 ★5 · Lv.100</p>')+'</div>';
+    $("#summary").textContent=fail?"已停止，不会自动重试":"已完成";
+    $("#commands").innerHTML=button("again","返回列表","go");
+    for(const r of confirmed.rows)locks.delete(r.uid);
+  }
+  function choose(uid,enabled){
+    if(enabled)selected.add(uid);
+    else{selected.delete(uid);locks.delete(uid);}
+  }
+  shell.addEventListener("change",event=>{
+    try{
+      const el=event.target;
+      if(mode==="list"){
+        if(el.dataset.index!=null){
+          const r=visible[page*6+Number(el.dataset.index)];
+          if(r&&!r.reason)choose(r.uid,el.checked);
+        }else if(Object.hasOwn(filter,el.id)&&el.id!=="q"){filter[el.id]=el.value;page=0;}
+        else return;
+        renderList();
+      }else if(mode==="review"){
+        if(el.id==="ack"){ack=el.checked;$('[data-op="start"]').disabled=!ack||!quote.ok||locked();return;}
+        if(el.id==="limit"){limit=Number(el.value)*1e6;ack=false;}
+        else if(el.dataset.gem!=null){
+          const r=quote.rows[Number(el.dataset.gem)],value=Number(el.value);
+          locks.set(r.uid,el.dataset.side==="1"?r.need-value:value);
+        }else return;
+        renderReview(checkTarget,false);
+      }
+    }catch(err){showError(err);}
+  });
+  $("#q").addEventListener("input",event=>{
+    filter.q=event.target.value;page=0;renderList();
+  });
+  shell.addEventListener("click",event=>{
+    const el=event.target.closest?.("button[data-op]");
+    if(!el||el.disabled)return;
+    const op=el.dataset.op;
+    try{
+      if(op==="close"){close();return;}
+      if(mode==="run"){
+        if(op==="stop"){cancelled=true;el.disabled=true;el.textContent="正在停止";}
+        return;
+      }
+      if(op==="refresh"||op==="again"){readFresh();renderList();body.scrollTop=0;return;}
+      if(mode==="review"){
+        if(op==="back"){renderList();body.scrollTop=0;}
+        else if(op==="start"&&event.isTrusted)run().catch(showError);
+        else if(op==="balance"||op.startsWith("free-")){
+          if(op==="balance")for(const r of quote.rows)locks.delete(r.uid);
+          else locks.delete(quote.rows[Number(op.slice(5))].uid);
+          renderReview(checkTarget,false);
+        }
+        return;
+      }
+      if(mode!=="list")return;
+      if(op==="review"){renderReview(null);return;}
+      if(op.startsWith("one-")){renderReview(visible[page*6+Number(op.slice(4))].uid);return;}
+      if(op==="first"){
+        const r=visible.slice(page*6,page*6+6).find(v=>!v.reason&&oneQuote(v).ok);
+        if(!r){notice("本页没有材料充足且可以升满的精灵");body.scrollTop=body.scrollHeight;return;}
+        renderReview(r.uid);return;
+      }
+      if(op==="prev"||op==="next"){page+=op==="prev"?-1:1;body.scrollTop=0;}
+      if(op==="page")for(const r of visible.slice(page*6,page*6+6))if(!r.reason)choose(r.uid,true);
+      if(op==="clear"){selected.clear();locks.clear();}
+      renderList();
+    }catch(err){showError(err);}
+  });
+  shell.addEventListener("keydown",event=>{
+    event.stopPropagation();
+    if(event.key==="Escape"){event.preventDefault();if(mode==="run")cancelled=true;else close();}
+  });
+  rootButton?.addEventListener("click",openList);
+  const anchor=doc.getElementById("pc-evo-all");
+  if(anchor){
+    const b=doc.createElement("button");b.className="btn small";b.type="button";b.textContent="批量培养";b.id="pkc-raise-open";
+    b.style.cssText="white-space:nowrap;flex-shrink:0;color:#92f4d1;background:#173f42;border:1px solid #47877d;border-radius:9px;padding:5px 9px";
+    b.addEventListener("click",openList);anchor.before(b);
+  }
+}
+
+// End PKC batch training
 function mountUI(){if(document.getElementById("pkc-helper-host"))return;ensurePageOverlayStyles();ensureZhHansI18n?.(runtimeWindow,()=>{try{readSync?.(true);}catch{}});configureCasinoDeps?.({resolveAssetUrl,resolveShopState,readMegaStoneState,itemNameZh,monName,monArtUrls,GEM_TIERS_ZH,TYPE_ZH_BY_KEY,ITEM_ZH_BY_ID,REGION_FIRST_CH,VALID_REGION_KEYS,bindFoldHead,ensurePageOverlayStyles
 });const prefs=loadPrefs();const syncStatusMoveHighlightAttr=()=>{if(prefs.statusMoveHighlightEnabled!==false)document.documentElement?.setAttribute?.("data-pkc-status-hl","1");else document.documentElement?.removeAttribute?.("data-pkc-status-hl");};syncStatusMoveHighlightAttr();const hostElement=document.createElement("aside");hostElement.id="pkc-helper-host";hostElement.setAttribute("aria-label","Poke'Catch辅助工具");hostElement.style.cssText="display:block;inline-size:0;block-size:0;overflow:visible;margin:0;padding:0;border:0;";const shadowRoot=hostElement.attachShadow({mode:"open"});const tabDefinitions=[{id:"tab-switches",label:"功能开关",type:"switches"},{id:"tab-cond",label:"地图事件时间监测",caption:"地图事件时间监测",headers:["目标","条件与地点","状态","接下来 3 次时间段"]},{id:"tab-mega",label:"超级石",caption:"超级石",headers:["超级石","获取方式","时间与地点","预测刷次 / 进度"]},{id:"tab-forms",label:"多形态宝可梦",type:"forms"},{id:"tab-riddles",label:"传说解谜",type:"riddles"}];if(!tabDefinitions.some(tab=>tab.id===prefs.activeTab))prefs.activeTab="tab-switches";const sharedMods=getLazySharedMods();const mapControlMutex=sharedMods?.team_rec_core?.createMapControlMutex?sharedMods.team_rec_core.createMapControlMutex():null;shadowRoot.innerHTML=`
-      <style>${STYLES}</style><div class="hud-backdrop" id="hud-backdrop" aria-hidden="true"><section class="hud-shell" id="hud-shell" aria-label="Poke'Catch辅助工具" aria-hidden="true"><header class="hud-head" id="hud-drag-handle"><div class="head-title">Poke'Catch辅助工具</div><div class="head-actions"><div class="head-tools"><button type="button" class="icon-btn" id="btn-polish-badges" title="点击后模拟手速逐一擦亮所有未满光泽的已获徽章；擦拭期间再次点击可立即停止。">擦拭全部徽章</button><button type="button" class="icon-btn" id="btn-export" title="复制完整 Markdown 格式 BOX 与练度信息（含宝可梦、精英进度、背包资源与成就列表）到剪贴板，可直接导入配套配队模拟站。">复制BOX练度数据</button><div class="pkc-save-copy-wrap" id="save-copy-wrap"><button type="button" class="icon-btn" id="btn-copy-save-json" aria-haspopup="menu" aria-expanded="false" title="复制完整存档 JSON 到剪贴板；存在油猴备份时可展开选择指定账号备份或当前实时存档。">复制存档JSON</button><div class="pkc-save-menu" id="pkc-save-copy-menu" role="menu" aria-label="选择要复制的存档" hidden></div></div></div><button type="button" class="refresh-btn" id="btn-refresh" title="点击立即刷新"><span class="progress-ring-wrapper" id="ring-wrap"><progress id="refresh-progress" value="0" max="100" aria-label="刷新倒计时" aria-valuetext="${REFRESH_INTERVAL_SECONDS} 秒后更新" class="progress-ring"></progress><span class="progress-ring-content" aria-hidden="true"><i class="ring-hand"></i></span></span><span id="refresh-text" aria-hidden="true">${REFRESH_INTERVAL_SECONDS}s 后更新</span></button><button type="button" class="icon-btn hud-close-btn" id="btn-hud-close" aria-label="关闭辅助面板" title="关闭（Esc）">✕</button></div></header><div class="pkc-cb-bar" id="pkc-cb-banner" role="status" hidden><span id="pkc-cb-banner-text"></span><span class="pkc-cb-acts"><button type="button" class="pkc-cb-act" id="btn-cb-override" hidden>仍继续使用</button><button type="button" class="pkc-cb-x" id="btn-cb-dismiss" title="本版本不再提示">✕</button></span></div><div class="tablist scroller" id="tablist" role="tablist" focusgroup="tablist nomemory" aria-label="功能分类">
+      <style>${STYLES}</style><div class="hud-backdrop" id="hud-backdrop" aria-hidden="true"><section class="hud-shell" id="hud-shell" aria-label="Poke'Catch辅助工具" aria-hidden="true"><header class="hud-head" id="hud-drag-handle"><div class="head-title">Poke'Catch辅助工具</div><div class="head-actions"><div class="head-tools"><button type="button" class="icon-btn" id="btn-pkc-raise" title="按属性排名，预览用量并批量升至 5 阶 100 级">批量培养</button><button type="button" class="icon-btn" id="btn-polish-badges" title="点击后模拟手速逐一擦亮所有未满光泽的已获徽章；擦拭期间再次点击可立即停止。">擦拭全部徽章</button><button type="button" class="icon-btn" id="btn-export" title="复制完整 Markdown 格式 BOX 与练度信息（含宝可梦、精英进度、背包资源与成就列表）到剪贴板，可直接导入配套配队模拟站。">复制BOX练度数据</button><div class="pkc-save-copy-wrap" id="save-copy-wrap"><button type="button" class="icon-btn" id="btn-copy-save-json" aria-haspopup="menu" aria-expanded="false" title="复制完整存档 JSON 到剪贴板；存在油猴备份时可展开选择指定账号备份或当前实时存档。">复制存档JSON</button><div class="pkc-save-menu" id="pkc-save-copy-menu" role="menu" aria-label="选择要复制的存档" hidden></div></div></div><button type="button" class="refresh-btn" id="btn-refresh" title="点击立即刷新"><span class="progress-ring-wrapper" id="ring-wrap"><progress id="refresh-progress" value="0" max="100" aria-label="刷新倒计时" aria-valuetext="${REFRESH_INTERVAL_SECONDS} 秒后更新" class="progress-ring"></progress><span class="progress-ring-content" aria-hidden="true"><i class="ring-hand"></i></span></span><span id="refresh-text" aria-hidden="true">${REFRESH_INTERVAL_SECONDS}s 后更新</span></button><button type="button" class="icon-btn hud-close-btn" id="btn-hud-close" aria-label="关闭辅助面板" title="关闭（Esc）">✕</button></div></header><div class="pkc-cb-bar" id="pkc-cb-banner" role="status" hidden><span id="pkc-cb-banner-text"></span><span class="pkc-cb-acts"><button type="button" class="pkc-cb-act" id="btn-cb-override" hidden>仍继续使用</button><button type="button" class="pkc-cb-x" id="btn-cb-dismiss" title="本版本不再提示">✕</button></span></div><div class="tablist scroller" id="tablist" role="tablist" focusgroup="tablist nomemory" aria-label="功能分类">
           ${tabDefinitions
 .map(tab=>{const selected=tab.id===prefs.activeTab;return`<button type="button" class="tab-btn" role="tab" id="${tab.id}" aria-selected="${selected}" tabindex="${selected?"0":"-1"}" ${selected?"focusgroupstart":""}>${tab.label}</button>`;})
 .join("")}
@@ -5596,6 +6411,25 @@ const scheduleSync=rafThrottle(optionalRaw=>(typeof optionalRaw==="string"?sync(
 let tickSeconds=0;let hadI18n=Boolean(pageWindow.I18N_DATA?.["zh-Hans"]?.pokemon);function setRing(percent,secondsLeft,instant=false){if(!isPanelOpen)return;if(instant)ringWrapElement.classList.add("is-resetting");ringWrapElement.style.setProperty("--pkc-ring-val",String(percent));progressElement.setAttribute("value",String(Math.round(percent)));progressElement.setAttribute("aria-valuetext",`${secondsLeft} 秒后更新`);refreshTextElement.textContent=`${secondsLeft}s 后更新`;if(instant){void ringWrapElement.offsetWidth;ringWrapElement.classList.remove("is-resetting");}}
 function restartCycle(force=false){const hasI18nNow=Boolean(pageWindow.I18N_DATA?.["zh-Hans"]?.pokemon);ensureTopbarMounted();casinoPanelController?.syncStateOnly?.();const status=readSync(force||(!hadI18n&&hasI18nNow));if(force||status?.rawChanged||status?.minChanged)minimapController.sync();hadI18n=hasI18nNow;tickSeconds=0;if(isPanelOpen){setRing(0,REFRESH_INTERVAL_SECONDS,true);runtimeWindow.requestAnimationFrame(()=>setRing(100/REFRESH_INTERVAL_SECONDS,REFRESH_INTERVAL_SECONDS,false));}}
 restartCycleRef=restartCycle;runtimeWindow.setInterval(()=>{if(document.hidden)return;tickSeconds++;if(tickSeconds>=REFRESH_INTERVAL_SECONDS)restartCycle(false);else{syncRescueBall();setRing(((tickSeconds+1)/REFRESH_INTERVAL_SECONDS)*100,REFRESH_INTERVAL_SECONDS-tickSeconds,false);}},1000);function bindFlashFeedback(buttonElement,defaultText){let timerId=0;return(labelText,toneClass)=>{runtimeWindow.clearTimeout(timerId);buttonElement.textContent=labelText;buttonElement.classList.remove("is-ok","is-warn");if(toneClass)buttonElement.classList.add(toneClass);timerId=runtimeWindow.setTimeout(()=>{buttonElement.textContent=defaultText;buttonElement.classList.remove("is-ok","is-warn");},2000);};}
+
+try {
+  pkcMountTraining({
+    doc:document,win:runtimeWindow,read:getLatestSaveWithMeta,mods:sharedMods,
+    gameData:()=>resolveLazyPaceGameData(teamRecController),
+    owned:iterLivingMons,nameOf:monName,dexOf:formatDexId,
+    sprite:(id,shiny)=>resolveAssetUrl("assets/pokemon/"+(shiny?"shiny/":"")+id+".png"+ICON_REV),
+    rootButton:getById("btn-pkc-raise"),closeTools:()=>setPanelOpen(false),
+    shared:PKC_HELPER_SHARED,locked:()=>!!circuitBreaker?.getSnapshot?.()?.redSave,
+    async showTeam(){
+      if(!document.querySelector("#screen-team.active")){
+        document.querySelector('#tabs [data-screen="team"]')?.click();
+        for(let i=0;i<50&&!document.querySelector("#screen-team.active");i++)await new Promise(resolve=>runtimeWindow.setTimeout(resolve,40));
+      }
+      if(!document.querySelector("#screen-team.active"))throw Error("请先打开「队伍/电脑」再试");
+    }
+  });
+}catch(error){console.warn("[PokeCatch] 批量培养面板初始化失败",error);}
+
 const readSave=()=>getLatestParsedSave();const polishButton=getById("btn-polish-badges");(()=>{
 const SHINE_MIN_TRIGGER=95;const REGION_ORDER=["kanto","johto","hoenn","sinnoh","unova","kalos"];let running=false;let runToken=0;let flashTimer=0;let statusText="";let statusTone="";let openedModalByPolish=false;const randomBetween=(minValue,maxValue)=>minValue+Math.random()*(maxValue-minValue);const waitMs=durationMs=>new Promise(resolve=>runtimeWindow.setTimeout(resolve,durationMs));function syncPolishButton(){if(!polishButton)return;polishButton.setAttribute("aria-busy",String(running));polishButton.classList.toggle("is-ok",!running&&statusTone==="ok");polishButton.classList.toggle("is-warn",running||statusTone==="warn");polishButton.textContent=statusText||"擦拭全部徽章";}
 function flashStatus(messageText,tone="ok",durationMs=2200){if(flashTimer)runtimeWindow.clearTimeout(flashTimer);statusText=messageText;statusTone=tone;syncPolishButton();flashTimer=runtimeWindow.setTimeout(()=>{flashTimer=0;if(!running){statusText="";statusTone="";syncPolishButton();}},durationMs);}

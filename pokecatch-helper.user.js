@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Poke'Catch辅助工具
 // @namespace    https://pokecatch-online.app/
-// @version      2.41.2.5
-// @description  基于 ranni0225 的 2.41.2。按家族补齐收藏，普通进化、游戏商店补购与批量培养。可选本机扩展后台配队。
+// @version      2.41.2.6
+// @description  基于 ranni0225 的 2.41.2。按家族补齐收藏，普通进化、游戏商店补购与批量培养。单脚本内置配队，自动选择后台线程或分段计算。
 // @license      MIT
 // @homepageURL  https://github.com/yfc95615532/pokecatch-helper
 // @match        https://pokecatch-online.app/*
@@ -20,164 +20,295 @@
 "use strict";
 if (location.hostname !== "pokecatch-online.app" && !location.hostname.endsWith(".pokecatch-online.pages.dev")) return;
 // Local modification of Poke'Catch辅助工具 2.41.2 (ranni0225, MIT).
-// Only the packaged Chrome extension starts workers. This client passes JSON
-// requests through a private MessagePort. No tab, local server or remote code.
-function createPkcExtensionClient({win,officialBuild}) {
-  const preference = "pkc_inline_remote_2412_v1";
-  const observers = new Set();
-  let current = null, lastError = "", sequence = 0;
-  function readChoice() {
-    try { if (typeof GM_getValue === "function") return GM_getValue(preference,false) === true; } catch {}
-    try { return win.localStorage.getItem(preference) === "1"; } catch { return false; }
-  }
-  function remember(enabled) {
-    try { if (typeof GM_setValue === "function") { GM_setValue(preference,enabled); return; } } catch {}
-    try { win.localStorage.setItem(preference,enabled ? "1" : "0"); } catch {}
-  }
-  function getModeStatus() {
-    const s = current, ready = !!s?.ready;
-    return {mode:ready ? "remote" : "local", detail:ready ? "chrome_extension" : "local_js",
-      opening:!!s && !ready, workers:s?.count || 0, completed:s?.completed || 0,
-      failed:s?.failed || 0, busy:s ? s.queue.length+s.sent.size : 0,
-      error:lastError, daemon:false, canOpenRemoteTab:false};
-  }
-  function emit() {
-    const st = getModeStatus();
-    for (const callback of observers) { try { callback(st); } catch {} }
-  }
-  function subscribeStatus(callback) {
-    observers.add(callback);
-    try { callback(getModeStatus()); } catch {}
-    return () => observers.delete(callback);
-  }
-  function stop(reason = "") {
-    const s = current;
-    current = null;
-    lastError = reason;
-    if (s) {
-      clearTimeout(s.startTimer);
-      s.signal(false);
-      try { s.port.postMessage({op:"close",id:++sequence}); } catch {}
-      s.port.close();
-      const err = new Error(reason || "后台计算已关闭");
-      for (const task of [...s.queue,...s.sent.values()]) {
-        clearTimeout(task.timer);
-        task.reject(err);
-      }
-      s.queue.length = 0;
-      s.sent.clear();
+// The same calculation modules power both modes. No companion tab is involved.
+function pkcCalculationWorker(initModules) {
+  "use strict";
+  const mods = Object.create(null);
+  let gd;
+  function calculate(req) {
+    switch (req?.mode) {
+      case "recommend": return mods.teambuilder.recommendFromRequest(gd, req);
+      case "simulate": return mods.battle_sim.simulateFromRequest(gd, req);
+      default:
+        if (/^(recommend|simulate)_(raid|tower|candy|underground|bloc)$/.test(req?.mode)) {
+          return mods.side_modes.dispatchSideModeRequest(gd, req);
+        }
+        throw new Error("不支持的计算模式");
     }
-    emit();
   }
-  function pump(s) {
-    if (current !== s || !s.ready) return;
-    while (s.queue.length && s.sent.size < s.count) {
-      const task = s.queue.shift();
-      s.sent.set(task.id,task);
-      // Each extension worker has its own 45 s limit. This timer detects a
-      // lost communication channel, never time spent in the local queue.
-      task.timer = setTimeout(() => {
-        if (current === s && s.sent.has(task.id)) stop("扩展连接中断");
-      },65000);
-      try { s.port.postMessage({op:"run",id:task.id,input:task.input}); }
-      catch { stop("扩展发送失败"); return; }
-    }
-    emit();
-  }
-  function receive(s,msg) {
-    if (s !== current || !msg) return;
-    if (!s.ready) {
-      if (msg.id !== s.ping) return;
-      if (!msg.ok || !Number.isInteger(msg.workers) || msg.workers < 1) {
-        const reason = ["计算扩展未响应","后台计算繁忙","扩展后台不可用","后台线程启动或自检失败","后台计算超时"].includes(msg.error) ? msg.error : "扩展自检未通过";
-        stop(reason); return;
-      }
-      if (msg.build !== officialBuild) { stop("扩展数据版本不匹配"); return; }
-      clearTimeout(s.startTimer);
-      s.count = Math.min(4,msg.workers);
-      s.ready = true;
-      remember(true);
-      s.signal(true);
-      emit();
+  self.onmessage = ({data}) => {
+    if (data.type === "init") {
+      try {
+        initModules(mods);
+        gd = mods.data_loader.loadGameData(typeof data.pack==="string"?JSON.parse(data.pack):data.pack);
+        // Check the engine with fixed, synthetic inputs before advertising readiness.
+        const probe = calculate({mode:"simulate", team:[{id:1,level:20}],
+          battles:[{kind:"wild",enemies:[{id:10,level:5}]}], runs:1, seed:42,
+          track_mon_stats:false,capture_replay:false});
+        if (probe?.runs !== 1 || !Number.isFinite(probe.win_rate)) throw new Error();
+        self.postMessage({type:"ready"});
+      } catch { self.postMessage({type:"init-error"}); }
       return;
     }
-    const task = s.sent.get(msg.id);
-    if (!task) return;
-    clearTimeout(task.timer);
-    s.sent.delete(msg.id);
-    if (msg.ok && msg.result && typeof msg.result === "object" && !msg.result.error) {
-      s.completed++;
-      task.resolve(msg.result);
-    } else {
-      s.failed++;
-      task.reject(new Error("本次任务退回本地"));
-    }
-    pump(s);
-  }
-  function start() {
-    if (current) return true;
-    lastError = "";
     try {
-      const chan = new MessageChannel();
-      const s = {ping:++sequence,port:chan.port1,queue:[],sent:new Map(),ready:false,
-        count:0,completed:0,failed:0};
-      s.pending = new Promise(resolve => { s.signal = resolve; });
-      current = s;
-      s.port.onmessage = e => receive(s,e.data);
-      s.port.onmessageerror = () => { if (current === s) stop("扩展通信失败"); };
-      s.startTimer = setTimeout(() => { if (current === s) stop("未连接计算扩展"); },16000);
-      emit();
-      window.postMessage({channel:"pkc-compute-v1",op:"connect"},location.origin,[chan.port2]);
-      s.port.postMessage({op:"ping",id:s.ping});
-      return true;
-    } catch { stop("无法连接计算扩展"); return false; }
+      const result = calculate(data.input);
+      if (!result || result.error) throw new Error();
+      self.postMessage({type:"done", id:data.id, result});
+    } catch { self.postMessage({type:"failed", id:data.id}); }
+  };
+}
+
+// The public bridge uses "remote" as a compatibility flag. All computation
+// stays in this script. One real worker must pass a battle before scaling up.
+function createPkcPortableClient({win,officialBuild}) {
+  const preference="pkc_portable_auto_v1";
+  const observers=new Set();
+  const mobile=/Android|Mobile|iP(?:ad|hone|od)/i.test(globalThis.navigator?.userAgent||"");
+  const cpus=Number(globalThis.navigator?.hardwareConcurrency)||4;
+  const capacity=Math.min(mobile?2:4,Math.max(1,Math.floor(cpus/2)));
+  let active=null,error="",serial=0,away=false;
+  function enabled(){
+    try{if(typeof GM_getValue==="function")return GM_getValue(preference,true)!==false;}catch{}
+    try{return win.localStorage.getItem(preference)!=="0";}catch{return true;}
   }
-  function submit(s,job,input) {
-    if (job?.aborted) return Promise.reject(job.abortError || new Error("已取消"));
-    if (current !== s || !s.ready) return Promise.reject(new Error("后台计算已关闭"));
-    return new Promise((resolve,reject) => {
-      const item = {id:++sequence,job,resolve,reject,input:JSON.parse(JSON.stringify(input))};
-      s.queue.push(item);
-      pump(s);
-    });
+  function remember(value){
+    try{if(typeof GM_setValue==="function"){GM_setValue(preference,value);return;}}catch{}
+    try{win.localStorage.setItem(preference,value?"1":"0");}catch{}
   }
-  function cancelJob(job) {
-    const s=current;
-    if (!s || !job) return;
-    const reason=job.abortError || new Error("已取消");
-    s.queue=s.queue.filter(item=>{
-      if(item.job!==job)return true;
-      item.reject(reason);
-      return false;
-    });
-    for (const [id,task] of s.sent) {
-      if (task.job!==job) continue;
-      clearTimeout(task.timer);
-      s.sent.delete(id);
-      try { s.port.postMessage({op:"cancel",id}); } catch {}
-      task.reject(reason);
+  function getModeStatus(){
+    const s=active;
+    return {mode:s?.ready?"remote":"local",detail:s?.kind||"local_js",
+      opening:!!s&&!s.ready, workers:s?.slots.filter(x=>x.ready).length||0,
+      completed:s?.completed||0,failed:s?.failed||0,busy:s?.tasks.size||0,
+      error,daemon:false,canOpenRemoteTab:false};
+  }
+  function emit(){
+    const st=getModeStatus();
+    for(const fn of observers)try{fn(st);}catch{}
+  }
+  function subscribeStatus(fn){
+    observers.add(fn);try{fn(getModeStatus());}catch{}
+    return ()=>observers.delete(fn);
+  }
+  function release(slot){
+    clearTimeout(slot.alarm);
+    const w=slot.worker;
+    slot.worker=null;slot.task=null;slot.ready=false;
+    if(w){
+      w.onmessage=w.onmessageerror=w.onerror=null;
+      try{w.terminate();}catch{}
+    }
+  }
+  function releasePool(s){
+    clearTimeout(s.idle);
+    for(const slot of s.slots)release(slot);
+    s.slots.length=0;
+    if(s.url)try{URL.revokeObjectURL(s.url);}catch{}
+    s.url=null;
+  }
+  function finish(s,t,err,value){
+    if(!s.tasks.delete(t))return;
+    if(err){if(err.name!=="AbortError")s.failed++;t.reject(err);}
+    else{s.completed++;t.resolve(value);}
+  }
+  function stop(cause=""){
+    const s=active;
+    active=null;error=cause;
+    if(s){
+      releasePool(s);s.signal(false);
+      for(const t of s.tasks)finish(s,t,new Error(cause||"内置计算已关闭"));
+      s.queue.length=0;s.lanes.clear();
+    }
+    emit();
+  }
+  function ready(s,kind){
+    if(s!==active)return;
+    s.kind=kind;s.ready=true;s.signal(true);
+    emit();pump(s);
+  }
+  function lane(s,key){
+    if(s.lanes.has(key))return s.lanes.get(key);
+    // A low priority task may be suspended until a foreground search ends.
+    // Isolate engine scratch buffers and never block the foreground behind it.
+    const mods=Object.create(null);
+    PKC_SHARED_INIT(mods);
+    const pack=PKC_GET_BATTLE_PACK_JSON();
+    const gd=mods.data_loader.loadGameData(typeof pack==="string"?JSON.parse(pack):pack);
+    const instance={mods,gd,busy:false};
+    s.lanes.set(key,instance);
+    return instance;
+  }
+  function useSlices(s){
+    if(active!==s||s.kind==="inline_cooperative")return;
+    releasePool(s);
+    // A failed worker may have accepted work, but it has no external effects.
+    // Only replay unsettled inputs and keep the original promise for each.
+    s.queue=Array.from(s.tasks);
+    try{
+      const {mods,gd}=lane(s,1);
+      const probe=mods.battle_sim.simulateFromRequest(gd,{mode:"simulate",team:[{id:1,level:20}],
+        battles:[{kind:"wild",enemies:[{id:10,level:5}]}],runs:1,seed:42,capture_replay:false,track_mon_stats:false});
+      if(probe?.runs!==1||!Number.isFinite(probe.win_rate))throw Error();
+      ready(s,"inline_cooperative");
+    }catch{stop("战斗数据自检失败");}
+  }
+  const cancelled=job=>job?.abortError||Object.assign(new Error("配队计算已取消"),{name:"AbortError"});
+  async function sliced(s,t,engine){
+    const {mods,gd}=engine;
+    const {input,job,control}=t;
+    const now=()=>globalThis.performance?.now?.()??Date.now();
+    const budget=mobile?5:8;
+    let since=now();
+    const check=()=>{
+      if(active!==s||!s.tasks.has(t)||job?.aborted)throw cancelled(job);
+      control?.throwIfAborted?.();
+    };
+    const ctrl={
+      throwIfAborted:check,
+      urgent:()=>!s.tasks.has(t)||!!job?.aborted||!!control?.urgent?.(),
+      shouldYield:()=>ctrl.urgent()||now()-since>=budget||!!control?.shouldYield?.(),
+      async yieldNow(){
+        check();
+        if(control?.yieldNow)await control.yieldNow();
+        else await new Promise(resolve=>setTimeout(resolve,0));
+        check();since=now();
+      }
+    };
+    try{
+      await ctrl.yieldNow();
+      const opts={yieldCtrl:ctrl,onProgress:t.progress};
+      let result;
+      if(input.mode==="recommend")result=await mods.teambuilder.recommendFromRequestAsync(gd,input,opts);
+      else if(input.mode==="simulate")result=await mods.battle_sim.simulateFromRequestAsync(gd,input,opts);
+      else if(/^(recommend|simulate)_(raid|tower|candy|underground|bloc)$/.test(input.mode))
+        result=await mods.side_modes.dispatchSideModeRequestAsync(gd,input,opts);
+      else throw Error("不支持的计算类型");
+      check();
+      if(!result||result.error)throw Error("配队计算失败");
+      finish(s,t,null,result);
+    }catch(err){finish(s,t,err);}
+    finally{engine.busy=false;if(active===s)pump(s);}
+  }
+  function launch(s){
+    const slot={worker:null,task:null,ready:false};
+    s.slots.push(slot);
+    try{
+      const w=slot.worker=new Worker(s.url,{name:"PokeCatch-"+s.slots.length});
+      const valid=()=>s===active&&slot.worker===w;
+      const failed=()=>{if(valid())useSlices(s);};
+      w.onerror=ev=>{ev?.preventDefault?.();failed();};
+      w.onmessageerror=failed;
+      w.onmessage=ev=>{
+        if(!valid())return;
+        const data=ev.data;
+        if(!slot.ready){
+          if(data?.type!=="ready"){failed();return;}
+          clearTimeout(slot.alarm);slot.ready=true;
+          if(!s.ready)ready(s,"inline_worker");
+          else pump(s);
+          return;
+        }
+        const t=slot.task;
+        if(!t||data?.id!==t.id)return;
+        if(data.type!=="done"||!data.result||data.result.error){failed();return;}
+        clearTimeout(slot.alarm);slot.task=null;
+        finish(s,t,null,data.result);pump(s);
+      };
+      // Some mobile browsers neither throw nor send an error on worker denial.
+      slot.alarm=setTimeout(failed,2400);
+      w.postMessage({type:"init",pack:PKC_GET_BATTLE_PACK_JSON()});
+    }catch{useSlices(s);}
+  }
+  function pump(s){
+    if(active!==s||!s.ready)return;
+    if(s.kind==="inline_cooperative"){
+      for(const key of [1,0]){
+        if(s.lanes.get(key)?.busy)continue;
+        const i=s.queue.findIndex(t=>t.key===key);
+        if(i<0)continue;
+        const t=s.queue.splice(i,1)[0];
+        try{
+          const engine=lane(s,key);
+          engine.busy=true;
+          sliced(s,t,engine);
+        }catch(err){finish(s,t,err);stop("无法初始化分段计算");return;}
+      }
+    }else{
+      clearTimeout(s.idle);
+      for(const slot of s.slots){
+        if(!slot.ready||slot.task||!s.queue.length)continue;
+        const t=slot.task=s.queue.shift();
+        slot.alarm=setTimeout(()=>{if(slot.task===t)useSlices(s);},45000);
+        try{slot.worker.postMessage({type:"calculate",id:t.id,input:t.input});}
+        catch{useSlices(s);return;}
+      }
+      while(active===s&&s.kind==="inline_worker"&&s.slots.length<Math.min(capacity,Math.max(1,s.tasks.size)))launch(s);
+      if(!s.tasks.size&&s.slots.length>1)s.idle=setTimeout(()=>{
+        if(active!==s||s.tasks.size||s.kind!=="inline_worker")return;
+        for(const slot of s.slots.splice(1))release(slot);
+        emit();
+      },30000);
+    }
+    emit();
+  }
+  function start(){
+    if(away)return false;
+    if(active)return true;
+    error="";
+    const s={slots:[],tasks:new Set(),queue:[],lanes:new Map(),url:null,ready:false,kind:"starting",completed:0,failed:0};
+    s.pending=new Promise(resolve=>{s.signal=resolve;});
+    active=s;emit();
+    try{
+      if(typeof Worker!=="function"||typeof Blob!=="function"||typeof URL.createObjectURL!=="function"){
+        useSlices(s);
+      }else{
+        const stringify=Function.prototype.toString;
+        const source=['"use strict";(',stringify.call(pkcCalculationWorker),')(',stringify.call(PKC_SHARED_INIT),');'];
+        s.url=URL.createObjectURL(new Blob(source,{type:"text/javascript"}));
+        launch(s);
+      }
+    }catch{useSlices(s);}
+    return active===s;
+  }
+  function cancelJob(job){
+    const s=active;
+    if(!s||!job)return;
+    for(const t of s.tasks)if(t.job===job)finish(s,t,cancelled(job));
+    s.queue=s.queue.filter(t=>s.tasks.has(t));
+    for(let i=s.slots.length-1;i>=0;i--){
+      if(s.slots[i].task?.job===job)release(s.slots.splice(i,1)[0]);
     }
     pump(s);
   }
-  async function backend(job) {
-    const s=current;
-    if (!s || (!s.ready && !await s.pending) || current !== s || job?.aborted) return null;
-    return {kind:"chrome_extension",gameBuild:officialBuild,workers:s.count,
-      call:input=>submit(s,job,input),callBatch:inputs=>Promise.all(inputs.map(input=>submit(s,job,input)))};
+  async function backend(job,control,onProgress){
+    if(!active&&!away&&!error&&enabled())start();
+    const s=active;
+    if(!s||(!s.ready&&!await s.pending)||s!==active||job?.aborted)return null;
+    function submit(request){
+      if(job?.aborted)return Promise.reject(cancelled(job));
+      if(active!==s)return Promise.reject(Error("内置计算已关闭"));
+      return new Promise((resolve,reject)=>{
+        const t={id:++serial,job,control,resolve,reject,key:job?.priority===0?0:1,
+          progress:request===job?.payload?.recommendReq?onProgress:undefined,
+          input:JSON.parse(JSON.stringify(request))};
+        s.tasks.add(t);s.queue.push(t);pump(s);
+      });
+    }
+    return {kind:s.kind,gameBuild:officialBuild,workers:s.slots.length,
+      call:submit,callBatch:list=>Promise.all(list.map(submit))};
   }
-  function toggle() {
-    if (current) { remember(false); stop(); } else start();
+  function toggle(){
+    if(active){remember(false);stop();}
+    else{remember(true);start();}
   }
-  const api = {getModeStatus,subscribeStatus,toggle,cancelJob,requestRemoteConnection:start,
+  const api={getModeStatus,subscribeStatus,toggle,cancelJob,requestRemoteConnection:start,
     resolveComputeBackend:backend,resolveImmediateComputeBackend:backend};
-  try {
-    Object.defineProperty(win,Symbol.for("pokecatch.computeMode"),{configurable:true,
-      value:{getStatus:getModeStatus,requestRemoteConnection:start,openRemoteTab:start,subscribe:subscribeStatus}});
-  } catch {}
-  window.addEventListener("pagehide",()=>stop());
-  const restore = () => { if (readChoice() && !current && !lastError) start(); };
-  window.addEventListener("pageshow", ev => { if (ev.persisted) restore(); });
-  if (window.document?.readyState === "loading") window.document.addEventListener("DOMContentLoaded",restore,{once:true});
+  try{Object.defineProperty(win,Symbol.for("pokecatch.computeMode"),{configurable:true,
+    value:{getStatus:getModeStatus,requestRemoteConnection:start,openRemoteTab:start,subscribe:subscribeStatus}});}catch{}
+  const restore=()=>{if(!active&&!error&&enabled())start();};
+  window.addEventListener("pagehide",()=>{away=true;stop();});
+  window.addEventListener("pageshow",ev=>{away=false;if(ev.persisted)restore();});
+  if(window.document?.readyState==="loading")window.document.addEventListener("DOMContentLoaded",restore,{once:true});
   else restore();
   return api;
 }
@@ -1584,7 +1715,49 @@ if(!team.length||!battles.length)throw new Error("simulate requires non-empty 't
 if(lossR>=0){out.loss_replay_run=lossR;out.loss_replay=traceSingleRun(gd,team,prepared,gauntlet,seed,lossR);}else{out.loss_replay=null;}
 return out;}
 const captureReplays=req.capture_replay!=null?Boolean(req.capture_replay):true;const trackMonStats=req.track_mon_stats!=null?Boolean(req.track_mon_stats):true;const earlyStop=req.min_win_rate!=null?{minWinRate:Number(req.min_win_rate)}:null;const sim=runMonteCarlo(gd,team,battles,gauntlet,runs,seed,{trackMonStats,captureReplays,earlyStop});const out=formatSimResult(sim,team);out.mode="simulate";return out;}
-return{tasteToJson,monSpecToJson,getGemPriceForSpecies,calcMonGrowthCost,calcTeamGrowthUnits,calcMonRankStepMarginalUnits,projectMonGrowthInplace,buildLevelBreakpoints,formatSimResult,tasteMult,fightLevel,pruneUnlearnedBansForTeam,calcStats,hpLevelScale,calcMaxHp,calcRankAura,calcRaidAura,applyRaidAuraToBattle,battleAllyEliteCap,resolveZoneKnobs,resolveWeatherDamage,statusStatMult,isHardCc,isMoveBanned,banIsEffective,makeChosenMove,makeStruggle,mainMoveDe,bestMoveAgainstX,dittoEffective,calcDamageCn,pickMoveYn1,pickMoveYn,pickMoveYnSingle,pickGuaranteedKoMn,pickStatusHs,pickCounterAn,pickCounterTn,matchupDetailXt,matchupXt,calcEnemyDmgMult,calcEnemyHpMult,resolveSlots,makeMonRuntime,resetRuntimeFrom,cloneRuntime,buildEnemyCacheForPreparedBattle,bindTeamToPreparedBattle,prepareBattle,clonePreparedBattleShallow,initAllyRuntimesFromPrepared,initAllyRuntimes,runBattleInplace,traceSingleRun,runMonteCarlo,simulateFromRequest};})();__mods["teambuilder"]=(()=>{const{runSyncGen,runCooperativeGen}=__mods.rng;const{MAX_BATTLE_MONS,TypeId,MoveCat,StatusKind,BattleKind,parseMonSpec,parseBattleSpec,parseGrowthOptions,parseAllyShinyBonuses,getTasteBucket}=__mods.data_loader;const{isHardCc,isMoveBanned,banIsEffective,makeChosenMove,dittoEffective,pickMoveYnSingle,pickStatusHs,pickCounterAn,pickCounterTn,calcStats,calcMaxHp,battleAllyEliteCap,fightLevel,calcEnemyHpMult,prepareBattle,makeMonRuntime,matchupXt,runMonteCarlo,monSpecToJson,formatSimResult,calcTeamGrowthUnits,calcMonRankStepMarginalUnits,projectMonGrowthInplace,buildLevelBreakpoints,pruneUnlearnedBansForTeam}=__mods.battle_sim;function cloneMonSpec(m){return{...m,taste:m.taste?{active:m.taste.active,hatedStat:m.taste.hatedStat,up:m.taste.up.slice()}:{active:false,hatedStat:-1,up:[0,0,0,0,0]},banMoves:m.banMoves?m.banMoves.slice():[],banKeys:m.banKeys?m.banKeys.slice():[],forms:m.forms?m.forms.slice():[]
+
+// Single-script direct simulations keep trial order and local scratch state.
+async function simulateFromRequestAsync(gd,req,opts=null){const yieldCtrl=opts?.yieldCtrl;if(!yieldCtrl)return simulateFromRequest(gd,req);yieldCtrl.throwIfAborted?.();
+const _mcPreparedPool=[];const _mcPreparedList=[];const _mcAllies=[];const _mcRng=new Rng(0,0);const _mcBWins=new Float64Array(64);const _mcBRounds=new Float64Array(64);const _mcBSurv=new Float64Array(64);const _mcBHpPct=new Float64Array(64);const _mcBEhpPct=new Float64Array(64);const _mcBStalls=new Float64Array(64);async function runPortableMonteCarlo(gd,team,battles,gauntlet,runs,seed,{trackMonStats=true,captureReplays=false,earlyStop=null,basePrepared=null}={}){const res={runs,seed:Number(seed),win_rate:0.0,avg_rounds:0.0,avg_survivors:0.0,avg_remaining_hp_pct:0.0,avg_enemy_remaining_hp_pct:0.0,stall_rate:0.0,aura:1.0,per_mon:EMPTY_ARRAY,per_battle:EMPTY_ARRAY,has_win_replay:false,win_replay_run:-1,win_replay:null,has_loss_replay:false,loss_replay_run:-1,loss_replay:null,aborted:false
+};const nb=battles.length;const nt=team.length;if(!nt||!nb||runs<=0)return res;if(nt>MAX_BATTLE_MONS)throw new Error("Team size exceeds maximum battle limit (16)");const prepared=_mcPreparedList;prepared.length=nb;if(basePrepared&&basePrepared.length===nb){while(_mcPreparedPool.length<nb)_mcPreparedPool.push(makeEmptyPreparedBattle());for(let bi=0;bi<nb;bi++){const b=battles[bi];const basePb=basePrepared[bi];const neededAura=(b.inZone&&b.elite===0)||b.isMegaChapter?calcRankAura(gd,team):1.0;if(neededAura===basePb.aura){if(!basePb._candCache)basePb._candCache=new WeakMap();const pb=resetPreparedBattleShallowInto(_mcPreparedPool[bi],basePb);bindTeamToPreparedBattle(gd,pb,team);prepared[bi]=pb;}else{prepared[bi]=prepareBattle(gd,b,team);}}}else{for(let bi=0;bi<nb;bi++){prepared[bi]=prepareBattle(gd,battles[bi],team);}}
+res.aura=prepared[0].aura;let totalWins=0.0;let totalRounds=0.0;let totalSurv=0.0;let totalHpPct=0.0;let totalEhpPct=0.0;let totalStalls=0.0;let bWins,bRounds,bSurv,bHpPct,bEhpPct,bStalls;if(nb<=64){bWins=_mcBWins;bRounds=_mcBRounds;bSurv=_mcBSurv;bHpPct=_mcBHpPct;bEhpPct=_mcBEhpPct;bStalls=_mcBStalls;for(let bi=0;bi<nb;bi++){bWins[bi]=0.0;bRounds[bi]=0.0;bSurv[bi]=0.0;bHpPct[bi]=0.0;bEhpPct[bi]=0.0;bStalls[bi]=0.0;}}else{bWins=new Float64Array(nb);bRounds=new Float64Array(nb);bSurv=new Float64Array(nb);bHpPct=new Float64Array(nb);bEhpPct=new Float64Array(nb);bStalls=new Float64Array(nb);}
+const mDmg=trackMonStats?new Float64Array(nt):null;const mDot=trackMonStats?new Float64Array(nt):null;const mTaken=trackMonStats?new Float64Array(nt):null;const mKo=trackMonStats?new Float64Array(nt):null;const mSt=trackMonStats?Array.from({length:nt},()=>new Float64Array(7)):null;const runKo=gauntlet&&trackMonStats?new Uint8Array(nt):null;const needSamples=Boolean(trackMonStats||captureReplays);const winSamples=needSamples?[]:EMPTY_ARRAY;const lossSamples=needSamples?[]:EMPTY_ARRAY;const canEarlyStop=earlyStop&&(earlyStop.enableScoreCutoff||earlyStop.minWinRate>0.0);const fullDruns=runs;const objTs=Math.max(1,earlyStop?earlyStop.objectiveTeamSize||6:6);const maxRunLin=136.0+1.5*(nt/objTs);let actualRuns=runs;let aborted=false;const allies=_mcAllies;const rng=_mcRng;for(let r=0;r<runs;r++){yieldCtrl.throwIfAborted?.();if(yieldCtrl.shouldYield()){await yieldCtrl.yieldNow();yieldCtrl.throwIfAborted?.();}rng.reseed(seed,r);if(gauntlet){let allWon=true;let sumRounds=0;let anyStall=false;let gauntletEhp=0.0;if(trackMonStats&&runKo)runKo.fill(0);if(prepared[0].hasTeamCache)initAllyRuntimesFromPrepared(prepared[0],allies);else initAllyRuntimes(gd,team,prepared[0].effectiveLevelCap,prepared[0].spec.inZone,allies,false,battleAllyEliteCap(prepared[0].spec),prepared[0].spec.allyShinyBonus);for(let bi=0;bi<nb;bi++){if(bi){yieldCtrl.throwIfAborted?.();if(yieldCtrl.shouldYield()){await yieldCtrl.yieldNow();yieldCtrl.throwIfAborted?.();}}if(bi>0&&prepared[bi].spec.healBefore){if(prepared[bi].hasTeamCache)initAllyRuntimesFromPrepared(prepared[bi],allies,true);else initAllyRuntimes(gd,team,prepared[bi].effectiveLevelCap,prepared[bi].spec.inZone,allies,true,battleAllyEliteCap(prepared[bi].spec),prepared[bi].spec.allyShinyBonus);}
+const bo=runBattleInplace(gd,prepared[bi],allies,rng,trackMonStats);sumRounds+=bo.rounds;anyStall=anyStall||bo.stalled;if(bo.won)bWins[bi]+=1.0;bRounds[bi]+=bo.rounds;bSurv[bi]+=bo.survivors;bHpPct[bi]+=bo.remainingHpPct;bEhpPct[bi]+=bo.enemyRemainingHpPct;if(bo.stalled)bStalls[bi]+=1.0;if(trackMonStats){for(let mi=0;mi<nt&&mi<bo.monStats.length&&mi<MAX_BATTLE_MONS;mi++){const ms=bo.monStats[mi];mDmg[mi]+=ms.damageDealt;mDot[mi]+=ms.dotDamage;mTaken[mi]+=ms.damageTaken;if(ms.ko)runKo[mi]=1;for(let s=1;s<=6;s++)mSt[mi][s]+=ms.statusInflicted[s];}}
+if(!bo.won){allWon=false;gauntletEhp=(bo.enemyRemainingHpPct+(nb-1-bi))/nb;for(let rem=bi+1;rem<nb;rem++)bEhpPct[rem]+=1.0;break;}}
+if(trackMonStats){for(let mi=0;mi<nt&&mi<MAX_BATTLE_MONS;mi++){if(runKo[mi])mKo[mi]+=1.0;}}
+if(allWon){totalWins+=1.0;if((trackMonStats||captureReplays)&&winSamples.length<24)winSamples.push({runIdx:r,rounds:sumRounds});}else if((trackMonStats||captureReplays)&&lossSamples.length<24){lossSamples.push({runIdx:r,rounds:sumRounds});}
+totalRounds+=sumRounds;totalEhpPct+=gauntletEhp;if(anyStall)totalStalls+=1.0;let surv=0,cHp=0.0,mHp=0.0;for(let i=0;i<allies.length;i++){mHp+=allies[i].maxHp;if(allies[i].hp>0){surv+=1;cHp+=allies[i].hp;}}
+totalSurv+=surv;totalHpPct+=mHp>0.0?cHp/mHp:0.0;}else{let wSum=0.0,wWin=0.0,wRnd=0.0,wSurv=0.0,wHp=0.0,wEhp=0.0,wSt=0.0;let allBWon=true;for(let bi=0;bi<nb;bi++){if(bi){yieldCtrl.throwIfAborted?.();if(yieldCtrl.shouldYield()){await yieldCtrl.yieldNow();yieldCtrl.throwIfAborted?.();}}if(prepared[bi].hasTeamCache)initAllyRuntimesFromPrepared(prepared[bi],allies);else initAllyRuntimes(gd,team,prepared[bi].effectiveLevelCap,prepared[bi].spec.inZone,allies,false,battleAllyEliteCap(prepared[bi].spec),prepared[bi].spec.allyShinyBonus);const bo=runBattleInplace(gd,prepared[bi],allies,rng,trackMonStats);const wt=prepared[bi].spec.weight>0.0?prepared[bi].spec.weight:1.0;wSum+=wt;if(bo.won){bWins[bi]+=1.0;wWin+=wt;}else{allBWon=false;}
+bRounds[bi]+=bo.rounds;wRnd+=wt*bo.rounds;bSurv[bi]+=bo.survivors;wSurv+=wt*bo.survivors;bHpPct[bi]+=bo.remainingHpPct;wHp+=wt*bo.remainingHpPct;bEhpPct[bi]+=bo.enemyRemainingHpPct;wEhp+=wt*bo.enemyRemainingHpPct;if(bo.stalled){bStalls[bi]+=1.0;wSt+=wt;}
+if(trackMonStats){for(let mi=0;mi<nt&&mi<bo.monStats.length&&mi<MAX_BATTLE_MONS;mi++){const ms=bo.monStats[mi];mDmg[mi]+=ms.damageDealt;mDot[mi]+=ms.dotDamage;mTaken[mi]+=ms.damageTaken;if(ms.ko)mKo[mi]+=1.0;for(let s=1;s<=6;s++)mSt[mi][s]+=ms.statusInflicted[s];}}}
+const denom=Math.max(1e-9,wSum);totalWins+=wWin/denom;totalRounds+=wRnd/denom;totalSurv+=wSurv/denom;totalHpPct+=wHp/denom;totalEhpPct+=wEhp/denom;totalStalls+=wSt/denom;if(trackMonStats||captureReplays){if(allBWon&&winSamples.length<24)winSamples.push({runIdx:r,rounds:wRnd/denom});else if(!allBWon&&lossSamples.length<24)lossSamples.push({runIdx:r,rounds:wRnd/denom});}}
+if(canEarlyStop){const done=r+1;const rem=runs-done;if(rem>0){if(earlyStop.minWinRate>0.0){if((totalWins+rem)/fullDruns<earlyStop.minWinRate-1e-9){actualRuns=done;aborted=true;break;}}
+if(earlyStop.enableScoreCutoff){let upperScore=0.0;const maxWr=(totalWins+rem)/fullDruns;const speedQualifies=Boolean(earlyStop.speedFarm)&&totalStalls<=1e-9&&maxWr>=0.95-1e-9;if(speedQualifies){const teamRatio=nt/objTs;const minAvgRounds=(totalRounds+rem)/fullDruns;const qualLin=100.0*(totalWins+rem)+35.0*(done-totalEhpPct+rem)+0.25*(totalSurv/objTs+rem*teamRatio)+0.15*(totalHpPct+rem);upperScore=qualLin/fullDruns+40.0+0.8*Math.max(0.0,60.0-minAvgRounds);}else{const curSumLin=100.0*totalWins+35.0*(done-totalEhpPct)+1.5*(totalSurv/objTs)+totalHpPct-2.0*totalStalls;upperScore=(curSumLin+rem*maxRunLin)/fullDruns;}
+if(earlyStop.multiNonGauntlet&&nb>1){let minBw=bWins[0];let maxBehp=bEhpPct[0];for(let bi=1;bi<nb;bi++){if(bWins[bi]<minBw)minBw=bWins[bi];if(bEhpPct[bi]>maxBehp)maxBehp=bEhpPct[bi];}
+upperScore+=((minBw+rem)/fullDruns)*20.0+(1.0-maxBehp/fullDruns)*10.0;}
+if(upperScore<=earlyStop.cutoffScore-1e-9){actualRuns=done;aborted=true;break;}}}}}
+res.aborted=aborted;res.runs=actualRuns;const druns=Math.max(1,actualRuns);res.win_rate=totalWins/druns;res.avg_rounds=totalRounds/druns;res.avg_survivors=totalSurv/druns;res.avg_remaining_hp_pct=totalHpPct/druns;res.avg_enemy_remaining_hp_pct=totalEhpPct/druns;res.stall_rate=totalStalls/druns;if(aborted)return res;if(needSamples){if(winSamples.length){let bestR=winSamples[0].runIdx;let bestDiff=Math.abs(winSamples[0].rounds-res.avg_rounds);for(let i=0;i<winSamples.length;i++){const ws=winSamples[i];const df=Math.abs(ws.rounds-res.avg_rounds);if(df<bestDiff||(df===bestDiff&&ws.runIdx<bestR)){bestDiff=df;bestR=ws.runIdx;}}
+res.win_replay_run=bestR;if(captureReplays){res.has_win_replay=true;res.win_replay=traceSingleRun(gd,team,prepared,gauntlet,seed,bestR);}}
+if(lossSamples.length){let bestR=lossSamples[0].runIdx;let bestDiff=Math.abs(lossSamples[0].rounds-res.avg_rounds);for(let i=0;i<lossSamples.length;i++){const ls=lossSamples[i];const df=Math.abs(ls.rounds-res.avg_rounds);if(df<bestDiff||(df===bestDiff&&ls.runIdx<bestR)){bestDiff=df;bestR=ls.runIdx;}}
+res.loss_replay_run=bestR;if(captureReplays){res.has_loss_replay=true;res.loss_replay=traceSingleRun(gd,team,prepared,gauntlet,seed,bestR);}}}
+res.per_battle=new Array(nb);for(let bi=0;bi<nb;bi++){res.per_battle[bi]={id:battles[bi].id||`battle_${bi}`,win_rate:bWins[bi]/druns,avg_rounds:bRounds[bi]/druns,avg_survivors:bSurv[bi]/druns,avg_remaining_hp_pct:bHpPct[bi]/druns,avg_enemy_remaining_hp_pct:bEhpPct[bi]/druns,stall_rate:bStalls[bi]/druns
+};}
+if(trackMonStats&&!aborted){let sumAllDmg=0.0;for(let mi=0;mi<nt;mi++)sumAllDmg+=mDmg[mi];const battleDiv=gauntlet?druns:druns*nb;const refPb=prepared[nb-1];let refFoe=null;if(refPb.spec.enemies.length){const fspec=refPb.spec.enemies[refPb.spec.enemies.length-1];const fsp=gd.getSpecies(fspec.id);if(fsp){refFoe=makeMonRuntime({spec:fspec,sp:fsp,isFoe:true,inZone:refPb.spec.inZone,flv:fspec.level,stats:calcStats(gd,fsp,fspec,fspec.level,false),hpMult:1.0,maxHp:1,hp:1,status:StatusKind.NONE,confused:0
+});}}
+const monCnt=Math.min(nt,MAX_BATTLE_MONS);res.per_mon=new Array(monCnt);for(let mi=0;mi<monCnt;mi++){let primaryMove="";let statusMove=null;if(refFoe&&refFoe.sp){let mspec=team[mi];if(mspec.shiny&&gd.isShinyLocked(mspec.id))mspec={...mspec,shiny:false};const msp=gd.getSpecies(mspec.id);if(msp){const capT=battleAllyEliteCap(refPb.spec);const flv=fightLevel(mspec,refPb.effectiveLevelCap,false);const rtA=makeMonRuntime({spec:mspec,sp:msp,isFoe:false,inZone:refPb.spec.inZone,flv,stats:calcStats(gd,msp,mspec,flv,true,capT,refPb.spec.allyShinyBonus,refPb.spec.allyShinyBonuses),hpMult:1.0,maxHp:1,hp:1,status:StatusKind.NONE,confused:0,allyEliteCap:capT,shinyBonusOverride:refPb.spec.allyShinyBonus,allyShinyBonuses:refPb.spec.allyShinyBonuses
+});const ymv=pickMoveYnSingle(gd,rtA,refFoe,refPb.weatherMults,true);if(ymv.moveIdx>=0)primaryMove=gd.moves[ymv.moveIdx].key;const smv=pickStatusHs(gd,rtA,refFoe);if(smv.found&&smv.moveIdx>=0)statusMove=gd.moves[smv.moveIdx].key;}}
+res.per_mon[mi]={slot:mi,id:team[mi].id,level:team[mi].level,ban:team[mi].banKeys.slice(),avg_damage:mDmg[mi]/druns,damage_share:sumAllDmg>0.0?mDmg[mi]/sumAllDmg:0.0,avg_dot_damage:mDot[mi]/druns,avg_taken:mTaken[mi]/druns,ko_rate:mKo[mi]/battleDiv,status_inflictions:{burn:mSt[mi][StatusKind.BURN]/druns,poison:mSt[mi][StatusKind.POISON]/druns,sleep:mSt[mi][StatusKind.SLEEP]/druns,freeze:mSt[mi][StatusKind.FREEZE]/druns,paralysis:mSt[mi][StatusKind.PARALYSIS]/druns,confusion:mSt[mi][StatusKind.CONFUSION]/druns
+},primary_move:primaryMove,status_move:statusMove
+};}}
+return res;}
+const team=[];if(Array.isArray(req.team)){if(req.team.length>MAX_BATTLE_MONS)throw new Error("Team size exceeds maximum battle limit (16)");for(const item of req.team){const ms=parseMonSpec(gd,item,50,true);if(!gd.getSpecies(ms.id))throw new Error(`Unknown team species id: ${ms.id}`);team.push(ms);}}
+const battles=[];if(Array.isArray(req.battles)){for(const b of req.battles)battles.push(parseBattleSpec(gd,b));}else if(req.battle&&typeof req.battle==="object"){battles.push(parseBattleSpec(gd,req.battle));}
+const topAsb=parseAllyShinyBonuses(req.ally_shiny_bonuses);if(topAsb){for(const b of battles){if(!b.allyShinyBonuses)b.allyShinyBonuses=topAsb;}}
+if(!team.length||!battles.length)throw new Error("simulate requires non-empty 'team' and 'battle'/'battles'");const gauntlet=Boolean(req.gauntlet);const runs=Math.max(1,Math.trunc(Number(req.runs??400)));const seed=Math.trunc(Number(req.seed??42));if(req.replay_runs_only&&typeof req.replay_runs_only==="object"){const winR=req.replay_runs_only.win_run!=null?Math.trunc(Number(req.replay_runs_only.win_run)):-1;const lossR=req.replay_runs_only.loss_run!=null?Math.trunc(Number(req.replay_runs_only.loss_run)):-1;const prepared=battles.map(b=>prepareBattle(gd,b,team));const out={mode:"simulate",seed};if(winR>=0){out.win_replay_run=winR;out.win_replay=traceSingleRun(gd,team,prepared,gauntlet,seed,winR);}else{out.win_replay=null;}
+if(lossR>=0){out.loss_replay_run=lossR;out.loss_replay=traceSingleRun(gd,team,prepared,gauntlet,seed,lossR);}else{out.loss_replay=null;}
+return out;}
+const captureReplays=req.capture_replay!=null?Boolean(req.capture_replay):true;const trackMonStats=req.track_mon_stats!=null?Boolean(req.track_mon_stats):true;const earlyStop=req.min_win_rate!=null?{minWinRate:Number(req.min_win_rate)}:null;const sim=await runPortableMonteCarlo(gd,team,battles,gauntlet,runs,seed,{trackMonStats,captureReplays,earlyStop});const out=formatSimResult(sim,team);out.mode="simulate";return out;}
+return{tasteToJson,monSpecToJson,getGemPriceForSpecies,calcMonGrowthCost,calcTeamGrowthUnits,calcMonRankStepMarginalUnits,projectMonGrowthInplace,buildLevelBreakpoints,formatSimResult,tasteMult,fightLevel,pruneUnlearnedBansForTeam,calcStats,hpLevelScale,calcMaxHp,calcRankAura,calcRaidAura,applyRaidAuraToBattle,battleAllyEliteCap,resolveZoneKnobs,resolveWeatherDamage,statusStatMult,isHardCc,isMoveBanned,banIsEffective,makeChosenMove,makeStruggle,mainMoveDe,bestMoveAgainstX,dittoEffective,calcDamageCn,pickMoveYn1,pickMoveYn,pickMoveYnSingle,pickGuaranteedKoMn,pickStatusHs,pickCounterAn,pickCounterTn,matchupDetailXt,matchupXt,calcEnemyDmgMult,calcEnemyHpMult,resolveSlots,makeMonRuntime,resetRuntimeFrom,cloneRuntime,buildEnemyCacheForPreparedBattle,bindTeamToPreparedBattle,prepareBattle,clonePreparedBattleShallow,initAllyRuntimesFromPrepared,initAllyRuntimes,runBattleInplace,traceSingleRun,runMonteCarlo,simulateFromRequest,simulateFromRequestAsync};})();__mods["teambuilder"]=(()=>{const{runSyncGen,runCooperativeGen}=__mods.rng;const{MAX_BATTLE_MONS,TypeId,MoveCat,StatusKind,BattleKind,parseMonSpec,parseBattleSpec,parseGrowthOptions,parseAllyShinyBonuses,getTasteBucket}=__mods.data_loader;const{isHardCc,isMoveBanned,banIsEffective,makeChosenMove,dittoEffective,pickMoveYnSingle,pickStatusHs,pickCounterAn,pickCounterTn,calcStats,calcMaxHp,battleAllyEliteCap,fightLevel,calcEnemyHpMult,prepareBattle,makeMonRuntime,matchupXt,runMonteCarlo,monSpecToJson,formatSimResult,calcTeamGrowthUnits,calcMonRankStepMarginalUnits,projectMonGrowthInplace,buildLevelBreakpoints,pruneUnlearnedBansForTeam}=__mods.battle_sim;function cloneMonSpec(m){return{...m,taste:m.taste?{active:m.taste.active,hatedStat:m.taste.hatedStat,up:m.taste.up.slice()}:{active:false,hatedStat:-1,up:[0,0,0,0,0]},banMoves:m.banMoves?m.banMoves.slice():[],banKeys:m.banKeys?m.banKeys.slice():[],forms:m.forms?m.forms.slice():[]
 };}
 function isCandidateExcluded(m,c){if(c.excludedIds&&c.excludedIds.has(m.id))return true;if(m.sourceUid&&c.excludedUids&&c.excludedUids.has(m.sourceUid))return true;if(m.uid&&c.excludedUids&&c.excludedUids.has(m.uid))return true;return false;}
 function canAddToTeam(gd,team,cand,c,skipSlot=-1){const csp=gd.getSpecies(cand.id);if(!csp)return false;if(c.maxLent===0&&cand.isLent)return false;let legends=csp.isLegendOrMythical()?1:0;let megas=csp.isMega?1:0;let lents=cand.isLent?1:0;for(let i=0;i<team.length;i++){if(i===skipSlot)continue;const m=team[i];const msp=gd.getSpecies(m.id);if(!msp)continue;if(cand.candIdx>=0&&m.candIdx===cand.candIdx)return false;if(cand.uid&&m.uid===cand.uid)return false;if(cand.sourceUid&&m.sourceUid===cand.sourceUid)return false;if(c.noDuplicateSpecies&&m.id===cand.id){if(!c.allowShinyPair||m.shiny===cand.shiny||csp.isMega||csp.singleGroup>0){return false;}}
@@ -2959,7 +3132,7 @@ return channelInstance;}
 function closeMessageChannel(){while(channelWaiters.length>0){const fn=channelWaiters.shift();try{fn?.();}catch{}}
 if(!channelInstance)return;const ch=channelInstance;channelInstance=null;try{ch.port1.onmessage=null;ch.port1.close?.();ch.port2.close?.();}catch{}}
 function isPageHidden(){return Boolean(targetWindow?.document?.visibilityState==="hidden");}
-function yieldMacrotask(){if(!isPageHidden()){return new Promise(resolve=>scheduleTimeout(resolve,0));}
+function yieldMacrotask(){
 const ch=ensureMessageChannel();if(ch){return new Promise(resolve=>{channelWaiters.push(resolve);try{ch.port2.postMessage(0);}catch{channelWaiters.pop();scheduleTimeout(resolve,0);}});}
 return new Promise(resolve=>scheduleTimeout(resolve,0));}
 function hasHighPriorityWork(){return Boolean(activeHighJob||highQueue.length>0);}
@@ -2996,7 +3169,7 @@ async function tryCallAccelBackendBatch(backend,reqList,yieldCtrl){if(!backend||
 try{const res=typeof backend.callBatch==="function"?await backend.callBatch(reqList):await Promise.all(reqList.map(r=>backend.call(r)));yieldCtrl?.throwIfAborted?.();await yieldCtrl?.yieldNow?.();if(!Array.isArray(res)||res.length!==reqList.length||res.some((x,idx)=>!x||x.error||isStaleBorrowWasmResult(reqList[idx],x))){return null;}
 return res;}catch(err){if(err?.name==="AbortError")throw err;return null;}}
 function createEngineCaller(backend,yieldCtrl,onTrack=null){if(!backend)return null;return async(reqOrList,isBatch=false)=>{const out=isBatch?await tryCallAccelBackendBatch(backend,reqOrList,yieldCtrl):await tryCallAccelBackend(backend,reqOrList,yieldCtrl);onTrack?.(Boolean(out));return out;};}
-async function computeMainJobResult(job){const payload=job.payload;const yieldCtrl=createYieldController(job);await yieldCtrl.yieldNow();const isInteractiveSearch=payload.action==="recommend"||payload.action==="plan_underground"||payload.action==="estimate_tower";const progCtl=isInteractiveSearch?createMonotonicWindowProgress(payload.onProgress,job):null;progCtl?.emitPrep(2,"准备计算环境");let accelBackend=null;if(webappWasmClient){try{accelBackend=isInteractiveSearch?await webappWasmClient.resolveComputeBackend?.(job):await webappWasmClient.resolveImmediateComputeBackend?.(job);}catch{accelBackend=null;}
+async function computeMainJobResult(job){const payload=job.payload;const yieldCtrl=createYieldController(job);await yieldCtrl.yieldNow();const isInteractiveSearch=payload.action==="recommend"||payload.action==="plan_underground"||payload.action==="estimate_tower";const progCtl=isInteractiveSearch?createMonotonicWindowProgress(payload.onProgress,job):null;progCtl?.emitPrep(2,"准备计算环境");let accelBackend=null;if(webappWasmClient){try{accelBackend=isInteractiveSearch?await webappWasmClient.resolveComputeBackend?.(job,yieldCtrl,info=>progCtl?.emitCompute(info)):await webappWasmClient.resolveImmediateComputeBackend?.(job,yieldCtrl);}catch{accelBackend=null;}
 yieldCtrl.throwIfAborted();}
 let remoteOkCount=0;let primaryRemoteUsed=null;const trackRemote=(ok,isPrimary=false)=>{if(ok)remoteOkCount++;if(isPrimary&&primaryRemoteUsed===null)primaryRemoteUsed=Boolean(ok);};const callDirectRemote=async(reqObj,isPrimary=false)=>{if(!accelBackend)return null;const out=await tryCallAccelBackend(accelBackend,reqObj,yieldCtrl);trackRemote(Boolean(out),isPrimary);return out;};const engineCall=createEngineCaller(accelBackend,yieldCtrl,ok=>trackRemote(ok,primaryRemoteUsed===null));const resolveEffectiveBackend=()=>(accelBackend&&(primaryRemoteUsed===true||(primaryRemoteUsed===null&&remoteOkCount>0))?"remote":"local");progCtl?.emitPrep(8,"装载关卡数据");const mods=resolveSharedMods();const gameData=ensureMainGameData();const startTimeMs=PKC_NATIVE_PERF_NOW();const core=mods.team_rec_core;if(payload.action==="evaluate_ug_start"){const ugAdvice=await invokeCoop(core.evaluateUndergroundStartFloorsAsync,core.evaluateUndergroundStartFloors,gameData,payload.ugEvalReq,{yieldCtrl,engineCall
 });yieldCtrl.throwIfAborted();return{ok:true,action:"evaluate_ug_start",ugAdvice,computeBackend:resolveEffectiveBackend(),elapsedMs:PKC_NATIVE_PERF_NOW()-startTimeMs
@@ -3095,24 +3268,25 @@ typeof rawCatalog==="function"
 :rawCatalog;let isModuleEnabled=initOptions?.initialEnabled!==false;const isAllowUnequipMega=()=>Boolean(typeof getAllowUnequipMega==="function"?getAllowUnequipMega():false);injectStyles(documentRef,UI_FONT_FAMILY);const core=sharedMods.team_rec_core;const bridge=createWorkerBridge({win:pageWindow,packJson,sharedMods,webappWasmClient,circuitBreaker});function buildComputeModeTagHtml(){return`<button type="button" class="pkc-tr-mode-tag is-local" data-pkc-compute-tag="1">计算方式：本地</button>`;}
 const boundComputeTags = new WeakSet();
 function syncComputeModeTags() {
-  const st = webappWasmClient.getModeStatus();
-  const active = st.mode === "remote";
-  const label = active ? "计算方式：远程" : st.opening ? "计算方式：启动中…" :
-    st.error ? `计算方式：本地（${st.error}）` : "计算方式：本地";
-  const tip = active ?
-    `本机计算扩展 · ${st.workers} 个线程 · 已完成 ${st.completed} 项 · 处理中 ${st.busy} 项 · 回退 ${st.failed} 项。点击切回本地。` :
-    st.opening ? "正在连接本机计算扩展。点击取消。" :
-    (st.error ? st.error + "。请确认已加载 PokeCatch 配队计算扩展，安装后需刷新游戏。点击重试。" : "点击连接 PokeCatch 配队计算扩展。计算在本机完成，无需打开网页。");
-  for (const el of documentRef.querySelectorAll('[data-pkc-compute-tag="1"]')) {
-    if (el.textContent !== label) el.textContent = label;
-    if (el.title !== tip) el.title = tip;
-    const pressed = String(active);
-    if (el.getAttribute("aria-pressed") !== pressed) el.setAttribute("aria-pressed", pressed);
+  const st=webappWasmClient.getModeStatus();
+  const active=st.mode==="remote", threaded=st.detail==="inline_worker";
+  const label=st.opening?"计算方式：自动检测中…":threaded?"计算方式：内置线程":
+    active?"计算方式：内置分段":"计算方式：本地";
+  const desc=threaded?"浏览器后台线程 × "+st.workers:"浏览器内分段执行，计算间隙可继续操作游戏";
+  const tip=active?desc+" · 已完成 "+st.completed+" 项 · 处理中 "+st.busy+" 项 · 回退 "+st.failed+" 项。点击切回原本地模式。":
+    st.opening?"正在检测浏览器的后台线程支持，受限时会自动分段。点击取消。":
+    (st.error?st.error+"。":"")+"点击启用内置配队计算，自动选择后台线程或分段执行。";
+  for(const el of documentRef.querySelectorAll('[data-pkc-compute-tag="1"]')){
+    if(el.textContent!==label)el.textContent=label;
+    if(el.title!==tip)el.title=tip;
+    const pressed=String(active);
+    if(el.getAttribute("aria-pressed")!==pressed)el.setAttribute("aria-pressed",pressed);
     el.classList.toggle("is-remote",active);
     el.classList.toggle("is-local",!active);
     el.classList.toggle("is-peer",active);
   }
 }
+
 function bindComputeModeTag(panel) {
   const el = panel?.querySelector?.('[data-pkc-compute-tag="1"]');
   if (!el) return;
@@ -5399,7 +5573,7 @@ typeof PKC_HOTFIX_CIRCUIT_BREAKER!=="undefined"&&typeof PKC_HOTFIX_CIRCUIT_BREAK
 ?PKC_HOTFIX_CIRCUIT_BREAKER.initHotfixCircuitBreaker({win:pageWindow,officialBuild:typeof PKC_OFFICIAL_GAME_DATA!=="undefined"?PKC_OFFICIAL_GAME_DATA.OFFICIAL_BUILD:"",officialContractFp:typeof PKC_OFFICIAL_GAME_DATA!=="undefined"?PKC_OFFICIAL_GAME_DATA.OFFICIAL_CONTRACT_FP:null,unpackSaveWireV2
 })
 :null;
-const webappWasmClient=createPkcExtensionClient({win:pageWindow,officialBuild:PKC_OFFICIAL_GAME_DATA.OFFICIAL_BUILD});
+const webappWasmClient=createPkcPortableClient({win:pageWindow,officialBuild:PKC_OFFICIAL_GAME_DATA.OFFICIAL_BUILD});
 const PREFS_STORAGE_KEY="pkc-helper-prefs-v2";const REFRESH_INTERVAL_SECONDS=3;try{runtimeWindow.CSS?.registerProperty?.({name:"--pkc-ring-val",syntax:"<number>",inherits:true,initialValue:0});}catch{}
 function createDefaultPrefs(){return{activeTab:"tab-switches",condSubTab:"all",megaCat:"all",megaFilter:"all",megaSort:"dex",formSubTab:"vivillon",sideTab:"quest",questUnlockedOpen:false,topbarInfoEnabled:true,fullMap:true,questHelperEnabled:true,dexHelperEnabled:true,wildRarityEnabled:true,worldMapLoopTagEnabled:true,battleXpTickerEnabled:true,pokemonFilterExtEnabled:true,berryEffectEnabled:true,cardTasteTagEnabled:true,tastePredictFloatEnabled:true,statusMoveHighlightEnabled:true,teamRecEnabled:true,casinoPanelEnabled:true,casinoReserveMoney:0,pacePanelEnabled:false,paceAutoHideMs:480,paceAutoHideMsHealedV1:true,enableUnmegaButton:false,allowUnequipMega:false,animSpeedEnabled:false,animWebMode:"instant",animReducedMotion:true,animSkipHeal:true,animSkipGeodeRank:true,animSkipGenericFx:true,animFastSlots:true,animAutoConfirmCards:false,right:14,top:68,rescueRight:null,rescueTop:null,ballRight:null,ballTop:null,ballMobileRight:null,ballMobileTop:null
 };}

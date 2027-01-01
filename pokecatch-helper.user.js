@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Poke'Catch辅助工具
 // @namespace    https://pokecatch-online.app/
-// @version      2.41.2.9
-// @description  基于 ranni0225 的 2.41.2。按家族补齐收藏，普通进化、游戏商店补购与批量培养。内置配队，随游戏同步数据。地下通道可选快速规划与完整搜索。
+// @version      2.41.2.10
+// @description  基于 ranni0225 的 2.41.2。按家族补齐收藏，普通进化、游戏商店补购与批量培养。内置配队，随游戏同步数据。地下通道可选快速规划。培养评分跟随游戏种族值、招式和命中率，显示与内置基准的差异。
 // @license      MIT
 // @homepageURL  https://github.com/yfc95615532/pokecatch-helper
 // @match        https://pokecatch-online.app/*
@@ -1250,6 +1250,190 @@ function pkcReadLiteral(source,start=0){
 // Only static game data is read. This never invokes game functions or runs
 // an expression from the downloaded text. Table names may have different
 // minifier prefixes in different builds.
+// Only literal form records and recognized tuple layouts. Never run a callback.
+function pkcReadExtraForms(source,read=pkcReadLiteral){
+  const ensure=ok=>{if(!ok)throw Error("形态表或形态招式规则变化");};
+  const head=/\.FORMS\s*=\s*function\s*\(\s*\)\s*\{\s*const\s+[\w$]+\s*=\s*(?=\{)/.exec(source);
+  ensure(head);
+  const offset=head.index+head[0].length;
+  const block=source.slice(offset,offset+160000);
+  let at=0;
+  function take(pattern){
+    pattern.lastIndex=at;
+    const match=pattern.exec(block);
+    ensure(match&&match.index===at);
+    at=pattern.lastIndex;
+    return match;
+  }
+  function literal(){
+    const token=read(block,at);
+    at=token.end;
+    return token.value;
+  }
+  literal(); // MEGA_LEARN is checked separately.
+  take(/\s*,\s*[\w$]+\s*=\s*(?=\{)/y);
+  const ownSkills=literal();
+  const slug=k=>typeof k==="string"&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(k);
+  const statKeys=["hp","atk","def","spa","spd","spe"];
+  const types="fire water grass electric ice fighting poison ground flying psychic bug rock ghost dragon dark steel fairy".split(" ");
+  const type=t=>t==="normal"||types.includes(t);
+  const skillList=list=>Array.isArray(list)&&list.length<=256&&list.every(pair=>Array.isArray(pair)&&pair.length===2&&
+    Number.isInteger(pair[0])&&pair[0]>=0&&pair[0]<=127&&slug(pair[1]));
+  ensure(ownSkills?.[55501]?.length&&Object.entries(ownSkills).every(([id,list])=>/^[1-9]\d{0,5}$/.test(id)&&skillList(list)));
+  take(/\s*,\s*[\w$]+\s*=\s*\[\s*/y);
+  const rows=[],seen=new Set(),groups=new Set();
+  const fields=new Set("id base slug types stats form height weight noShiny move moves learn egg kalos evo single full female weather".split(" "));
+  function push(entry){
+    ensure(rows.length<1024&&entry&&Object.keys(entry).every(k=>fields.has(k)));
+    const {id,base,types,stats,full,female,weather,...rest}=entry;
+    ensure(Number.isInteger(id)&&id>0&&id<=999999&&Number.isInteger(base)&&base>0&&base<=9999&&id!==base&&!seen.has(id));
+    ensure(Array.isArray(types)&&types.length>0&&types.length<=2&&new Set(types).size===types.length&&types.every(type));
+    if(stats!==undefined)ensure(stats&&Object.keys(stats).length===6&&statKeys.every(k=>Number.isInteger(stats[k])&&stats[k]>=1&&stats[k]<=9999));
+    if(entry.move!==undefined)ensure(slug(entry.move));
+    if(entry.moves!==undefined)ensure(Array.isArray(entry.moves)&&entry.moves.every(slug));
+    if(entry.learn!==undefined)ensure(skillList(entry.learn));
+    seen.add(id);
+    rows.push({id,base,types,...(stats?{stats}:{}),...rest});
+  }
+  // The other generated groups have fixed ID/attribute mappings in the
+  // existing data loader. Reject incompatible variants instead of guessing.
+  function generated(){
+    take(/\.\.\.\s*/y);
+    const marker=/\]\s*\.(flatMap|map)\s*\(\s*\(\s*\[([\w$,\s]{1,100})\]\s*,\s*([\w$]+)\s*\)\s*=>\s*/g;
+    marker.lastIndex=at;
+    const found=marker.exec(block);
+    ensure(found&&found.index-at<=12000);
+    const tupleText=block.slice(at,found.index+1);
+    const {value:tuples,end}=read(tupleText);
+    ensure(end===tupleText.length);
+    ensure(Array.isArray(tuples)&&tuples.every(t=>Array.isArray(t)&&t.every(x=>typeof x==="string")));
+    const args=found[2].split(",").map(v=>v.trim());
+    const [a,b,c,d]=args,n=found[3];
+    ensure([...args,n].every(k=>/^[a-zA-Z_$][\w$]*$/.test(k))&&new Set([...args,n]).size===args.length+1);
+    at=marker.lastIndex;
+    const body=take(/(.{1,2400}?)\)\s*(?=,)/sy)[1].replace(/\s/g,"").replace(/'/g,'"');
+    const quote=String.fromCharCode(96),expr=v=>"$"+"{"+v+"}";
+    const slugOf=prefix=>quote+prefix+"-"+expr(a)+quote;
+    const form=prefix=>quote+prefix+expr(b)+quote;
+    const name=(prefix,kind="Forme")=>"slug:"+slugOf(prefix)+",form:"+form(kind);
+    const group=Number(/^\(?\[?\{id:(\d+)\+/.exec(body)?.[1]);
+    ensure(!groups.has(group));groups.add(group);
+    ensure((group===58501?"flatMap":"map")===found[1]&&args.length===(group===47901?4:group===64901?3:2));
+    if(group===47901){
+      const start="({id:47901+"+n+",base:479,"+name("rotom")+',types:["electric",'+c+"],single:!0,egg:47901+"+n+",move:"+d+",stats:";
+      ensure(body.startsWith(start)&&body.endsWith("})")&&tuples.length===5);
+      const statText=body.slice(start.length,-2);
+      const stats=read(statText);
+      ensure(stats.end===statText.length);
+      for(const [i,tuple] of tuples.entries()){
+        const [part,label,kind,key]=tuple,id=47901+i;
+        ensure(tuple.length===4&&slug(part));
+        push({id,base:479,slug:"rotom-"+part,form:"Forme "+label,types:["electric",kind],single:true,egg:id,move:key,stats:stats.value});
+      }
+    }else if(group===49301){
+      ensure(body==="({id:49301+"+n+",base:493,slug:"+slugOf("arceus")+",form:"+b+",types:["+a+"],single:!0,plate:"+a+"})");
+      ensure(tuples.length===types.length&&tuples.every((t,i)=>t.length===2&&t[0]===types[i]));
+    }else if(group===58501){
+      const season=',types:["normal","grass"],season:'+a+",egg:58501+"+n;
+      ensure(body==="[{id:58501+"+n+",base:585,"+name("deerling")+season+",evo:[{to:58601+"+n+",level:34}]},{id:58601+"+n+",base:586,"+name("sawsbuck")+season+"}]");
+      ensure(tuples.length===3&&tuples.every((t,i)=>t.length===2&&t[0]===["summer","autumn","winter"][i]));
+    }else if(group===64901){
+      ensure(body==="({id:64901+"+n+",base:649,"+name("genesect","Module")+',types:["bug","steel"],single:!0,techno:'+c+",drive:"+quote+expr(a)+"-drive"+quote+"})");
+      ensure(tuples.length===4&&tuples.every((t,i)=>t.length===3&&t[2]===["water","electric","fire","ice"][i]));
+    }else ensure(false);
+  }
+  while(at<block.length){
+    if(/^\.\.\.[\w$]+\.KALOS\?\.forms\s*\|\|\s*\[\]/.test(block.slice(at,at+150)))break;
+    if(block[at]==="{")push(literal());else generated();
+    take(/\s*,\s*/y);
+  }
+  ensure(at<block.length&&groups.size===4);
+  for(const id of [35101,35102,35103,38601,38602,38603,41201,41202,41301,41302,42201,42301,
+    48701,49201,64601,64602,64101,64201,64501,64801,72001,52101,59201,59301,66801])ensure(seen.has(id));
+  return {rows,ownSkills};
+}
+
+// Optional ranking inputs are independent. If one layout is unfamiliar,
+// keep its original values without losing compatible dex or boss updates.
+function pkcRankData(source,live){
+  const out={...live,rules:{...live.rules},CONFIG:{...live.CONFIG},rankWarnings:[]};
+  const check=ok=>{if(!ok)throw Error("数据异常");};
+  const integer=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
+  const record=x=>x&&typeof x==="object"&&!Array.isArray(x);
+  const move=k=>typeof k==="string"&&Object.hasOwn(live.MOVES,k);
+  const skill=pair=>Array.isArray(pair)&&pair.length===2&&integer(pair[0],0,127)&&move(pair[1]);
+  const ids=new Set(live.POKEDEX.map(m=>m.id));
+  function optional(label,parse){
+    try{parse();}catch{out.rankWarnings.push(label+"未能核对，沿用内置规则。");}
+  }
+  const offset=source.search(/\.CONFIG\s*=\s*\{/);
+  const config=offset<0?"":source.slice(offset,offset+180000).split(/\.ITEM_NAMES\s*=/)[0];
+  function after(s,re){
+    const m=re.exec(s);
+    check(m);
+    return m.index+m[0].length;
+  }
+  optional("招式命中率曲线",()=>{
+    const v=pkcReadLiteral(config,after(config,/[,{]\s*ACC_CURVE\s*:\s*/)).value;
+    check(Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)&&v[0]>=0&&v[0]<v[1]&&v[1]<=9999&&v[2]>=0&&v[2]<=100);
+    out.rules.ACC_CURVE=v;
+  });
+  optional("闪光图鉴加成",()=>{
+    const v=pkcReadLiteral(config,after(config,/[,{]\s*SHINY_DEX\s*:\s*/)).value;
+    check(record(v)&&Object.keys(v).length===3&&typeof v.ON==="boolean"&&Number.isFinite(v.MAX)&&v.MAX>=0&&v.MAX<=1&&integer(v.STEPS,1,1000));
+    out.rules.SHINY_DEX={ON:v.ON,MAX:v.MAX,STEPS:v.STEPS};
+  });
+  optional("招式学习等级",()=>{
+    // The last threshold may be written as 1/0. Recognize only this
+    // particular terminal marker, never evaluate an expression.
+    const i=after(config,/[,{]\s*MOVE_LEVELS\s*:\s*/);
+    const text=config.slice(i,i+4096).replace(/\[\s*(?:1\s*\/\s*0|Infinity)\s*,(?=\s*\d+\s*\]\s*\]\s*[,}])/,"[999999,");
+    const list=pkcReadLiteral(text).value;
+    check(Array.isArray(list)&&list.length>0&&list.length<=128);
+    let limit=-1,min=0;
+    for(const row of list){
+      check(Array.isArray(row)&&row.length===2&&integer(row[0],limit+1,999999)&&integer(row[1],Math.max(1,min),100));
+      [limit,min]=row;
+    }
+    check(limit>=9999);
+    out.CONFIG.MOVE_LEVELS=list;
+  });
+  optional("特殊形态与招式",()=>{
+    const extra=pkcReadExtraForms(source);
+    const known=new Set([...live.KALOS.forms,...live.KALOS.megas,...extra.rows].map(f=>f.id));
+    for(const row of extra.rows){
+      check(ids.has(row.base)&&!ids.has(row.id));
+      if(row.move!==undefined)check(move(row.move));
+      if(row.moves!==undefined)check(row.moves.every(move));
+      if(row.learn!==undefined)check(row.learn.every(skill));
+    }
+    for(const [key,list] of Object.entries(extra.ownSkills))check(known.has(Number(key))&&list.every(skill));
+    out.extra=extra;
+  });
+  optional("个别精灵的招式修订",()=>{
+    const anchor=after(source,/\{\s*137\s*:\s*\[\s*233\s*\]\s*,\s*233\s*:\s*\[\s*474\s*\]\s*\}/);
+    const scope=source.slice(anchor,anchor+24000).split(/\.MOVE_LEVELS\s*\.find/)[0];
+    let position=0;
+    function next(re){
+      position+=after(scope.slice(position),re);
+      const token=pkcReadLiteral(scope,position);position=token.end;
+      return token.value;
+    }
+    const added=next(/\bconst\s+[\w$]+\s*=\s*(?=\{\s*\d+\s*:\s*\[\s*\[)/);
+    const named=next(/\bconst\s+[\w$]+\s*=\s*(?=\{\s*\d+\s*:\s*\[\s*["'])/);
+    const inherit=next(/^\s*,\s*[\w$]+\s*=\s*new\s+Set\s*\(\s*/);
+    const omitted=next(/^\s*\)\s*,\s*[\w$]+\s*=\s*/);
+    const levels=next(/^\s*,\s*[\w$]+\s*=\s*/);
+    const validTable=(obj,valid)=>record(obj)&&Object.entries(obj).every(([id,items])=>String(+id)===id&&ids.has(+id)&&valid(items));
+    check(validTable(added,v=>Array.isArray(v)&&v.every(skill)));
+    check(Array.isArray(inherit)&&inherit.every(id=>ids.has(id)));
+    for(const table of [named,omitted])check(validTable(table,v=>Array.isArray(v)&&v.every(move)));
+    check(validTable(levels,v=>record(v)&&Object.entries(v).every(([k,lv])=>move(k)&&integer(lv,1,127))));
+    out.rankLearn={added,named,inherit,omitted,levels};
+  });
+  return out;
+}
+
 function pkcGameLiterals(source) {
   if(typeof source!=="string"||source.length<100000||source.length>12582912)
     throw Error("游戏资源大小异常");
@@ -1320,6 +1504,31 @@ function pkcGameLiterals(source) {
 // Data-only conversion for the six-region rules. No live code is executed.
 // The packed learn list is the game's adjusted list, not the raw dex list.
 function pkcLiveDex(pack,data) {
+  if(!data?.rankWarnings)return pkcConvertRankDex(pack,data);
+  try{return pkcConvertRankDex(pack,data);}catch(originalError){
+    // Only retry on incompatible data. Keep as many verified groups as
+    // possible, no more than seven retries for the three optional tables.
+    const groups=[["extra","特殊形态与招式"],["rankLearn","个别精灵的招式修订"],["MOVE_LEVELS","招式学习等级"]];
+    const available=(data.extra?1:0)|(data.rankLearn?2:0)|(data.CONFIG?.MOVE_LEVELS?4:0);
+    for(const mask of [1,2,4,3,5,6,7]){
+      if((available&mask)!==mask)continue;
+      const reduced={...data},dropped=[];
+      for(const [i,[key,label]] of groups.entries())if(mask&(1<<i)){
+        if(key==="MOVE_LEVELS")reduced.CONFIG={...data.CONFIG,[key]:null};
+        else reduced[key]=null;
+        dropped.push(label);
+      }
+      try{
+        const restored=pkcConvertRankDex(pack,reduced);
+        data.statFallback=restored&&reduced.statFallback;
+        data.rankWarnings.push(dropped.join("、")+"与图鉴不兼容，已沿用内置规则。");
+        return restored;
+      }catch{}
+    }
+    throw originalError;
+  }
+}
+function pkcConvertRankDex(pack,data) {
   const check=(test,message)=>{if(!test)throw Error("图鉴更新失败 · "+message);};
   const map=x=>!!x&&typeof x==="object"&&!Array.isArray(x);
   const int=(n,min=0,max=9999)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
@@ -1396,6 +1605,8 @@ function pkcLiveDex(pack,data) {
   const requiredForms=new Set([67801,17201,42101,55001,55501,68101]);
   for(const [base,count] of [[666,19],[669,4],[670,4],[671,4],[676,9],[710,3],[711,3]])
     for(let i=1;i<=count;i++)requiredForms.add(base*100+i);
+  const extraForms=data.extra?.rows||[];
+  for(const f of extraForms)if(oldSpecies.has(f.id))requiredForms.add(f.id);
   const requiredIds={
     form:requiredForms,
     mega:new Set(pack.pokemon_compact.filter(r=>r[5]&32).map(r=>r[0])),
@@ -1425,7 +1636,7 @@ function pkcLiveDex(pack,data) {
     check([...required].every(id=>formKinds.get(id)===kind),"已知形态表不完整");
   }
   readFormTable(data.KALOS?.megas,"mega");
-  readFormTable(data.KALOS?.forms,"form");
+  readFormTable([...(data.KALOS?.forms||[]),...extraForms],"form");
   readFormTable(data.SPECIALS,"special");
   const validateLearn=(pairs,id)=>{
     check(Array.isArray(pairs)&&pairs.length<=256&&pairs.every(pair=>Array.isArray(pair)&&pair.length===2&&
@@ -1476,7 +1687,7 @@ function pkcLiveDex(pack,data) {
     let learn=species.learn.slice();
     if(num===493)learn=learn.map(([l,m])=>[l,m==="judgment"?m+"-"+typeKeys[id-49300]:m]);
     if(num===649)learn=learn.map(([l,m])=>[l,m==="techno-blast"?m+"-"+["water","electric","fire","ice"][id-64901]:m]);
-    if(ownSkills[id])learn=ownSkills[id];
+    if(data.extra?.ownSkills[id]||ownSkills[id])learn=data.extra?.ownSkills[id]||ownSkills[id];
     if(f?.learn!==undefined){
       const extra=validateLearn(f.learn,id);
       learn=special?extra:learn.concat(extra);
@@ -1486,14 +1697,15 @@ function pkcLiveDex(pack,data) {
       const moves=[...(f.move===undefined?[]:[f.move]),...(f.moves||[])];
       learn=learn.concat(moves.map(k=>[50,k]));
     }
-    if(additions[id])learn=learn.concat(additions[id].filter(k=>index.has(k)).map(k=>[50,k]));
+    if(!f&&additions[id])learn=learn.concat(additions[id].filter(k=>index.has(k)).map(k=>[50,k]));
     if(mega&&Object.hasOwn(megaSkills,id))learn=learn.concat(validateLearn(megaSkills[id],id));
     const inherits=!mega&&![386,413,479,487,492,641,642,645,646,648,720].includes(num)&&
       ![55001,55501,67801,68101,90125].includes(id)&&!(id>=71001&&id<=71103);
+    if(!inherits&&!f&&data.rankWarnings)(data.statFallback??=new Set()).add(id);
     byId.set(id,{...species,id,num,base:kind?id:num,mega,learn:validateLearn(learn,id),
       legendary:special?false:species.legendary,mythical:special?false:species.mythical,
       types:f?.types?typeArray(f.types,id):kind&&id!==90125?species.types:types,
-      stats:f?.stats?statArray(f.stats,id):inherits?species.stats:stats,
+      stats:f?.stats?statArray(f.stats,id):f||inherits?species.stats:stats,
       unique:!!(flags&4),noShiny:!!(flags&8)||!!f?.noShiny});
   }
   if(rules.ONE_ONLY!=null){
@@ -1564,7 +1776,9 @@ function pkcLiveDex(pack,data) {
     }
     throw Error("进化链不完整");
   };
-  for(const [id,extra] of [[360,[[1,"confusion"]]],[202,[[1,"confusion"],[40,"psychic"]]],[235,[[1,"tackle"],[30,"body-slam"]]]]){
+  const patches=data.rankLearn;
+  const addSkills=patches?Object.entries(patches.added).map(([id,v])=>[+id,v]):[[360,[[1,"confusion"]]],[202,[[1,"confusion"],[40,"psychic"]]],[235,[[1,"tackle"],[30,"body-slam"]]]];
+  for(const [id,extra] of addSkills){
     byId.get(id).learn.push(...extra);
   }
   const families=new Map(),byFamily=new Map();
@@ -1623,22 +1837,28 @@ function pkcLiveDex(pack,data) {
     check(int(n,0,5),"稀有度异常 #"+id);
     tiers.set(id,n);return n;
   };
-  const named={379:["iron-head"],480:["mystical-power"],481:["mystical-power"],482:["mystical-power"],475:["psycho-cut"]};
-  const levels={389:{"leaf-storm":70,"wood-hammer":75},475:{"brick-break":46,"leaf-blade":50,"zen-headbutt":54},
+  const named=patches?.named||{379:["iron-head"],480:["mystical-power"],481:["mystical-power"],482:["mystical-power"],475:["psycho-cut"]};
+  const levels=patches?.levels||{389:{"leaf-storm":70,"wood-hammer":75},475:{"brick-break":46,"leaf-blade":50,"zen-headbutt":54},
     579:{"future-sight":60,"hammer-arm":68},503:{megahorn:75},99:{"hammer-arm":52},468:{"aura-sphere":40},
     110:{"heat-wave":55},491:{"dark-void":28}};
   const minimum=k=>{
     const p=power.get(k);
+    if(p>=floor&&rules.MOVE_LEVELS){
+      const threshold=rules.MOVE_LEVELS.find(row=>p<=row[0]);
+      check(threshold,"招式威力不符合等级规则");
+      return threshold[1];
+    }
     return p<floor?0:p<=65?15:p<=80?30:p<=95?45:p<=110?65:85;
   };
   const learned=new Map();
   function buildLearn(id){
     if(learned.has(id))return learned.get(id);
     const s=byId.get(id),known=new Set(s.learn.map(e=>e[1]));
-    const omitted=id===475?["feint","fury-cutter","false-swipe"]:id===491?["hypnosis"]:[];
+    const specialInheritance=patches?patches.inherit.includes(id):id===475;
+    const omitted=patches?(patches.omitted[id]||[]):id===475?["feint","fury-cutter","false-swipe"]:id===491?["hypnosis"]:[];
     const entries=s.learn.filter(([,k])=>!omitted.includes(k)).map(([lv,k])=>({lv,k,source:id}));
     let origin=s.mega||(!parent.has(id)&&id!==55501)?s.base:id;
-    while(id!==475&&parent.has(origin)){
+    while(!specialInheritance&&parent.has(origin)){
       origin=parent.get(origin).from;
       for(const [lv,k] of byId.get(origin).learn){
         if(!known.has(k)){known.add(k);entries.push({lv,k,source:origin});}
@@ -1711,7 +1931,7 @@ function pkcLiveDex(pack,data) {
         last=e.lv;
       }
     }
-    if(id===475&&parent.has(id))for(const e of buildLearn(parent.get(id).from))if(!keep.some(v=>v.k===e.k))keep.push({...e});
+    if(specialInheritance&&parent.has(id))for(const e of buildLearn(parent.get(id).from))if(!keep.some(v=>v.k===e.k))keep.push({...e});
     for(const [k,lv] of Object.entries(levels[id]||levels[s.mega?s.base:0]||{})){
       const found=keep.find(v=>v.k===k);
       if(!found)keep.push({k,lv});
@@ -2099,7 +2319,7 @@ function pkcAdoptGameSource(source,build,nameOf){
   const base=PKC_GET_BATTLE_PACK_JSON();
   const raw=typeof base==="string"?JSON.parse(base):base;
   const catalog=PKC_GET_BATTLE_CATALOG();
-  const live=pkcGameLiterals(source);
+  const live=pkcRankData(source,pkcGameLiterals(source));
   const pack=pkcLiveDex(raw,live);
   Object.assign(pack.config,live.rules);
   const names=new Map(live.POKEDEX.map(m=>[m.id,m.name]));
@@ -2110,8 +2330,14 @@ function pkcAdoptGameSource(source,build,nameOf){
   const changes=(prev,next)=>{const a=new Map(prev.map(r=>[r[0],JSON.stringify(r)]));
     return next.reduce((n,row)=>n+Number(a.has(row[0])&&a.get(row[0])!==JSON.stringify(row)),0);};
   const newMons=ids.size-before.size,newMoves=pack.moves_compact.length-raw.moves_compact.length;
-  const updated=changes(raw.pokemon_compact,pack.pokemon_compact),adjusted=changes(raw.moves_compact,pack.moves_compact);
-  const warnings=[];
+  const updated=changes(raw.pokemon_compact,pack.pokemon_compact);
+  const touched=new Set(),oldMoves=new Map(raw.moves_compact.map(m=>[m[0],m]));
+  for(const row of pack.moves_compact){
+    const old=oldMoves.get(row[0]);
+    if(old&&JSON.stringify(old)!==JSON.stringify(row))touched.add(row[0]);
+  }
+  const warnings=[...live.rankWarnings];
+  if(live.statFallback?.size)warnings.push(live.statFallback.size+" 个形态的种族值沿用内置数据。");
   let map=Object.create(Object.getPrototypeOf(catalog),Object.getOwnPropertyDescriptors(catalog)),counts={};
   const knownName=id=>{
     const zh=nameOf?.(id);
@@ -2132,7 +2358,16 @@ function pkcAdoptGameSource(source,build,nameOf){
   const json=JSON.stringify(pack);
   const mods=Object.create(null);
   PKC_SHARED_INIT(mods);
+  // Count a move once, including the effect of global formula changes.
+  const compare=["ACC_CURVE","MOVE_POWER_OVERRIDES","SIGNATURE_POWER","MULTI_HIT_ODDS"]
+    .some(k=>JSON.stringify(raw.config[k])!==JSON.stringify(pack.config[k]));
+  const original=compare?mods.data_loader.loadGameData(raw):null;
   const gd=mods.data_loader.loadGameData(JSON.parse(json));
+  if(original)for(const m of gd.moves){
+    const old=original.moves[original.moveKeyToIdx.get(m.key)];
+    if(old&&(old.effPower!==m.effPower||old.effAcc!==m.effAcc))touched.add(m.key);
+  }
+  const adjusted=touched.size;
   if(gd.allSpeciesIds.length!==ids.size||gd.moves.length!==pack.moves_compact.length||
     !gd.allSpeciesIds.every(id=>gd.getSpecies(id)?.learnAll?.every(m=>gd.moves[m.moveIdx])))
     throw Error("精灵与招式无法互相匹配");
@@ -2149,10 +2384,11 @@ function pkcAdoptGameSource(source,build,nameOf){
   const mode=warnings.length?"partial":"synced";
   const parts=["游戏版本 "+String(build||"当前页面").slice(0,50)+"，已在本机核对数据。",
     "本次读取 "+(counts.chapters||0)+" 个剧情首领关卡、"+((counts.legend||0)+(counts.roam||0)+(counts.world||0))+" 条传说、游走及世界首领记录。",
-    "新增 "+newMons+" 种形态、"+newMoves+" 个招式、"+(map.chapters.length-catalog.chapters.length)+" 章。"+
+    "与脚本内置基准相比，新增 "+newMons+" 种形态、"+newMoves+" 个招式、"+(map.chapters.length-catalog.chapters.length)+" 章。"+
     "已有形态更新 "+updated+" 条，已有招式更新 "+adjusted+" 条。",...warnings,
     "数据跟随游戏页面刷新。新增玩法或战斗公式变更仍需更新脚本。"];
-  pkcLiveTables={json,catalog:map,build,names,review};
+  pkcLiveTables={json,catalog:map,build,names,review,statFallback:live.statFallback,
+    baselineJson:typeof base==="string"?base:JSON.stringify(base)};
   pkcDataState={mode,label:mode==="partial"?"部分同步":"已同步",message:parts.join("\n"),
     total:ids.size,moves:gd.moves.length,chapters:map.chapters.length,newMons,newMoves,updated,adjusted};
   return pkcDataState;
@@ -2392,7 +2628,7 @@ if(Array.isArray(raw.pkcRegions)&&raw.pkcRegions.length>=6&&Array.isArray(raw.pk
   REGION_KEYS_6.splice(0,REGION_KEYS_6.length,...pkcRanges.map(r=>r.key));
   __mods.team_rec_core?.applyGameRegions?.(pkcRanges,raw.pkcCaps);
 }
-const gd={cfg,typeChart,moves,moveKeyToIdx,moveDrainFrac,struggleIdx,speciesById,pokemonById:speciesById,allSpeciesIds,legendZones,formToZoneId,eliteP,evoTargets,megaChapters,shinyLockedSet,levelGapPow,rankStatPow,statusResistPow,getSpecies(id){if(id>=0&&id<FAST_DEX_LIMIT)return fastSpecies[id];return speciesById.get(id)||null;},findMove(key){const idx=moveKeyToIdx.get(key);return idx!==undefined?idx:-1;},isShinyLocked(id){if(id>=0&&id<FAST_DEX_LIMIT)return fastShinyLocked[id]!==0;return shinyLockedSet.has(id);},effectiveness(atkType,defSp,rawFlag=false){if(atkType<0)return 1.0;return rawFlag?defSp.effFromRaw[atkType]:defSp.effFrom[atkType];},getLevelGapMult(diff){if(diff>=-LEVEL_DIFF_MAX&&diff<=LEVEL_DIFF_MAX){return levelGapPow[diff+LEVEL_DIFF_MAX];}
+const gd={cfg,shinyDex:raw.config?.SHINY_DEX||null,typeChart,moves,moveKeyToIdx,moveDrainFrac,struggleIdx,speciesById,pokemonById:speciesById,allSpeciesIds,legendZones,formToZoneId,eliteP,evoTargets,megaChapters,shinyLockedSet,levelGapPow,rankStatPow,statusResistPow,getSpecies(id){if(id>=0&&id<FAST_DEX_LIMIT)return fastSpecies[id];return speciesById.get(id)||null;},findMove(key){const idx=moveKeyToIdx.get(key);return idx!==undefined?idx:-1;},isShinyLocked(id){if(id>=0&&id<FAST_DEX_LIMIT)return fastShinyLocked[id]!==0;return shinyLockedSet.has(id);},effectiveness(atkType,defSp,rawFlag=false){if(atkType<0)return 1.0;return rawFlag?defSp.effFromRaw[atkType]:defSp.effFrom[atkType];},getLevelGapMult(diff){if(diff>=-LEVEL_DIFF_MAX&&diff<=LEVEL_DIFF_MAX){return levelGapPow[diff+LEVEL_DIFF_MAX];}
 return Math.pow(cfg.levelGap,diff);},getRankStatMult(rank){if(rank>=0&&rank<=RANK_POW_MAX){return rankStatPow[rank];}
 return Math.pow(cfg.rankStat,rank);},getStatusResistMult(lands){if(lands>=0&&lands<STATUS_RESIST_MAX){return statusResistPow[lands];}
 return Math.max(cfg.statusResistFloor,Math.pow(cfg.statusResistStep,lands));},teamApart(a,b){const s=teamApartMap.get(a);return Boolean(s&&s.has(b));}};applyPokemonNamesZh(gd,opts?.pokemonNamesZh||resolveGlobalZhPokemonMap());return gd;}
@@ -3698,7 +3934,9 @@ function formatDexBadge(speciesId,gameData=null){const rawId=Math.trunc(Number(s
 return dexCode;}
 function computeRegionShinyBonuses(saveState,gameData=null){const result={};const shinyBaseSet=new Set();const dexMap=saveState?.dex&&typeof saveState.dex==="object"?saveState.dex:{};for(const[dexKey,record]of Object.entries(dexMap)){if(!record?.shiny)continue;const speciesId=Number(dexKey);if(!Number.isInteger(speciesId)||speciesId<=0||speciesId>=90000)continue;shinyBaseSet.add(baseSpeciesId(speciesId,gameData));}
 for(const[regionKey,minId,maxId]of REGION_RANGES){let shinyCount=0;let totalCount=0;for(let speciesId=minId;speciesId<=maxId;speciesId++){if(SHINY_DEX_QUEST_EXCL.has(speciesId))continue;const species=gameData?(typeof gameData.getSpecies==="function"?gameData.getSpecies(speciesId):gameData.speciesById?.get(speciesId)):null;if(species?species.legendary||species.mythical:SHINY_DEX_LEGEND_EXCL.has(speciesId))continue;totalCount++;if(shinyBaseSet.has(speciesId))shinyCount++;}
-const tierStep=Math.min(10,Math.floor((shinyCount*10)/Math.max(1,totalCount)));result[regionKey]=Math.round(tierStep*2)/100;}
+const rule=gameData?.shinyDex,steps=rule?.STEPS??10,max=rule?.MAX??0.2;
+const tierStep=Math.min(steps,Math.floor((shinyCount*steps)/Math.max(1,totalCount)));
+result[regionKey]=rule?.ON===false?gameData.cfg.shinyStatBonus:steps===10&&max===0.2?Math.round(tierStep*2)/100:tierStep*(max/steps);}
 return result;}
 function collectBusyUids(saveState){const busySet=new Set();if(!saveState||typeof saveState!=="object")return busySet;if(Array.isArray(saveState.pension?.mons)){for(const entry of saveState.pension.mons){if(entry?.mon?.uid)busySet.add(String(entry.mon.uid));}}
 if(Array.isArray(saveState.under?.slots)){for(const slot of saveState.under.slots){if(!Array.isArray(slot?.mons))continue;for(const mon of slot.mons){if(mon?.uid)busySet.add(String(mon.uid));}}}
@@ -7610,7 +7848,7 @@ function pkcCollectionSnapshot(meta,gd,mods,owned,nameOf,dexOf,prefer=new Map())
     rows.set(r.uid,{...r,route,finalId,finalName,goalId,goalName,megaPrep,
       reason:reason||(missing?"缺少最终形态资料":review?"新形态或进化规则待核对，仅支持配队":""),
       types,grade,keys:types.map(k=>k+":"+grade),
-      scores:raw.rateMon(sp,r.shiny),rarity:sp?.isLegOrMyth||sp?.legendary||sp?.mythical||tier>=3?3:tier});
+      baseStats:sp?.stats,scores:raw.rateMon(sp,r.shiny),rarity:sp?.isLegOrMyth||sp?.legendary||sp?.mythical||tier>=3?3:tier});
   }
   const inventory={...save.items},wallet={...save,items:inventory};
   return {...raw,rows,all,manual,locked,inventory,shopQuote:items=>pkcShopQuote(items,wallet)};
@@ -7623,7 +7861,7 @@ const pkcTypeKeys = sp => [...new Set(Array.from(sp?.types || []).slice(0,sp?.nu
 const pkcNeed = rank => 15 - rank*(rank+1)/2;
 const pkcCount = v => Number.isSafeInteger(v) && v>0 ? v : 0;
 const pkcScoreCache = new WeakMap();
-function pkcTrainScores(gd, mods, save) {
+function pkcMakeRate(gd, mods, save) {
   const core = mods.team_rec_core;
   const bonuses = core.computeRegionShinyBonuses(save,gd);
   function metric(sp,shiny) {
@@ -7635,7 +7873,9 @@ function pkcTrainScores(gd, mods, save) {
       if (move.level>100 || !sp.types.includes(t) || t<0 || gd.moves[move.moveIdx]?.blacklisted) continue;
       const power = move.effPower * (move.effAcc/100) * 1.5 * (move.isPhys ? st.atk : st.spa);
       if (power>0 && power>(scores.get(t)?.power||0))
-        scores.set(t,{type:pkcTrainTypes[t],power,overall:power*st.hp*(st.def+st.spd)});
+        scores.set(t,{type:pkcTrainTypes[t],power,overall:power*st.hp*(st.def+st.spd),
+          moveKey:gd.moves[move.moveIdx].key,effPower:move.effPower,effAcc:move.effAcc,
+          isPhys:move.isPhys,attack:move.isPhys?st.atk:st.spa,stats:sp.stats});
     }
     return Array.from(scores.values());
   }
@@ -7668,6 +7908,33 @@ function pkcTrainScores(gd, mods, save) {
     return cache.get(key);
   };
 }
+// Use the same save and rules on each side. Only the species, moves and
+// config differ. Keep region tables isolated and cache no player data.
+const pkcReferenceDex=new WeakMap();
+function pkcTrainScores(gd,mods,save) {
+  const rate=pkcMakeRate(gd,mods,save);
+  const base=typeof pkcLiveTables!=="undefined"&&pkcLiveTables?.baselineJson;
+  let reference,prior;
+  if(base){
+    reference=pkcReferenceDex.get(gd);
+    if(!reference){
+      const lib=Object.create(null);
+      PKC_SHARED_INIT(lib);
+      reference={lib,gd:lib.data_loader.loadGameData(JSON.parse(base))};
+      pkcReferenceDex.set(gd,reference);
+    }
+    prior=pkcMakeRate(reference.gd,reference.lib,save);
+  }
+  return (sp,shiny)=>{
+    const scores=rate(sp,shiny);
+    if(scores.length&&!("baseline" in scores[0])){
+      const before=prior?prior(reference.gd.getSpecies(sp.id),shiny):[];
+      for(const row of scores)row.baseline=before.find(b=>b.type===row.type)||null;
+    }
+    return scores;
+  };
+}
+
 function pkcTrainSnapshot({save,isLive},gd,mods,owned,nameOf,dexOf,includeFull=false) {
   if (!save?.mons || !gd?.getSpecies || !mods?.team_rec_core) throw Error("等待游戏数据载入，请稍后刷新列表");
   const core=mods.team_rec_core, rate=core.resolveRegionXpMult(save);
@@ -8210,6 +8477,77 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
   const shell=host.attachShadow({mode:"closed"});
   const esc=v=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
   const cn=mods.team_rec_core.TYPE_ZH;
+  const scoreTables=typeof pkcLiveTables!=="undefined"&&pkcLiveTables;
+  const hasReference=!!scoreTables?.baselineJson;
+  // Use the game's localization first. Some browser sandboxes cannot see
+  // its language object, even when the page itself is in Simplified Chinese.
+  const rankNames=new Map(Object.entries({
+    "hydro-pump":"水炮","future-sight":"预知未来","leaf-storm":"飞叶风暴","bug-buzz":"虫鸣",hurricane:"暴风","stone-edge":"尖石攻击",overheat:"过热",
+    "double-edge":"舍身冲撞","foul-play":"欺诈",moonblast:"月亮之力",blizzard:"暴风雪","close-combat":"近身战",outrage:"逆鳞","brave-bird":"勇鸟猛攻",
+    "zap-cannon":"电磁炮","draco-meteor":"流星群","take-down":"猛撞","sky-attack":"神鸟猛击","gunk-shot":"垃圾射击","flash-cannon":"加农光炮",liquidation:"水流裂破",
+    "iron-head":"铁头","sludge-bomb":"污泥炸弹","poison-jab":"毒击","flare-blitz":"闪焰冲锋","air-slash":"空气之斩","skull-bash":"火箭头锤",
+    "solar-beam":"日光束",poltergeist:"灵骚","dazzling-gleam":"魔法闪耀","bug-bite":"虫咬",lunge:"猛扑","seed-bomb":"种子炸弹","sludge-wave":"污泥波",
+    "aqua-tail":"水流尾",fly:"飞翔","x-scissor":"十字剪",superpower:"蛮力","high-jump-kick":"飞膝踢","iron-tail":"铁尾","mega-kick":"百万吨重踢",
+    "wave-crash":"波动冲","play-rough":"嬉闹","leech-life":"吸血","hyper-voice":"巨声","power-whip":"强力鞭打",uproar:"吵闹",eruption:"喷火",surf:"冲浪",crunch:"咬碎",
+    "zen-headbutt":"意念头锤","dark-pulse":"恶之波动","water-spout":"喷水","wood-hammer":"木槌",thrash:"大闹一番",bounce:"弹跳","head-smash":"双刃头锤",
+    megahorn:"超级角击","phantom-force":"潜灵奇袭","earth-power":"大地之力","triple-axel":"三旋击",crabhammer:"蟹钳锤","meteor-beam":"流星光束",
+    "psycho-boost":"精神突进","supercell-slam":"闪电强袭","secret-power":"秘密之力","petal-blizzard":"落英缤纷","dual-wingbeat":"双翼","ancient-power":"原始之力",
+    psystrike:"精神击破","icicle-spear":"冰锥","solar-blade":"日光刃",facade:"硬撑","meteor-mash":"彗星拳","gear-grind":"齿轮飞盘","sacred-sword":"圣剑",
+    "bullet-seed":"种子机关枪",bonemerang:"骨头回力镖",dive:"潜水","hyper-beam":"破坏光线","alluring-voice":"魅诱之声","power-gem":"力量宝石","body-slam":"泰山压顶",
+    "sacred-fire":"神圣之火",waterfall:"攀瀑",strength:"怪力","psychic-fangs":"精神之牙","mist-ball":"薄雾球","luster-purge":"洁净光芒","origin-pulse":"根源波动",
+    "precipice-blades":"断崖之剑","dragon-ascent":"画龙点睛","wild-charge":"疯狂伏特","focus-blast":"真气弹","shadow-force":"暗影潜袭","pin-missile":"飞弹针",
+    "rock-wrecker":"岩石炮","night-daze":"暗黑爆破","icicle-crash":"冰柱坠击","shadow-claw":"暗影爪","razor-wind":"旋风刀","diamond-storm":"钻石风暴",
+    "hyperspace-hole":"异次元洞","fire-blast":"大字爆炎","cross-poison":"十字毒刃","heavy-slam":"重磅冲撞","brick-break":"劈瓦",aeroblast:"气旋攻击",
+    "air-cutter":"空气利刃",dig:"挖洞","aerial-ace":"燕返",boomburst:"爆音波","rock-slide":"岩崩","rock-blast":"岩石爆击",headbutt:"头锤",confusion:"念力",
+    "doom-desire":"破灭之愿","headlong-rush":"突飞猛扑",gust:"起风",chatter:"喋喋不休","throat-chop":"地狱突刺","roar-of-time":"时光咆哮","spacial-rend":"亚空裂斩",
+    "magma-storm":"熔岩风暴","crush-grip":"捏碎",judgment:"制裁光砾","v-create":"Ｖ热焰","hyper-fang":"必杀门牙","leaf-blade":"叶刃",spark:"电光","head-charge":"爆炸头突击",
+    "blue-flare":"青焰","bolt-strike":"雷击","secret-sword":"神秘之剑","struggle-bug":"虫之抵抗","ice-spinner":"冰旋","oblivion-wing":"死亡之翼",
+    "thousand-arrows":"千箭齐发","steam-eruption":"蒸汽爆炸","freeze-shock":"冰冻伏特","ice-burn":"极寒冷焰","hyperspace-fury":"异次元猛攻","dragon-pulse":"龙之波动"
+  }));
+  const moveLabel=key=>esc(shared?.lookupZhMoveName?.(key,win)||rankNames.get(key.replace(/^judgment-\w+$/,"judgment"))||key);
+
+  const rankSource=()=>{
+    const state=typeof pkcDataState!=="undefined"&&pkcDataState;
+    const source=hasReference?"游戏图鉴 · "+esc(state?.label||"已同步")+(scoreTables.build?" · "+esc(String(scoreTables.build).slice(0,50)):""):"内置数据 · 未同步游戏图鉴";
+    return '<details><summary class="'+(hasReference&&state?.mode==="synced"?"ok":"warn")+'">评分来源　'+source+'</summary>'+
+      (hasReference?'<p>比较同形态、同属性相对脚本内置基准的累计变化。百分比按折算为分数前的数值计算，其他精灵的调整也会影响排名和分数。</p>':'<p>暂时无法核对游戏里的种族值和招式。请在保存进度后刷新游戏。</p>')+
+      '<div class="source-info">'+esc(state?.message||"")+'</div></details>';
+  };
+  function rankDetail(m,row){
+    const stats=row.baseStats||m?.stats;
+    if(!stats)return "";
+    const fallback=!hasReference||scoreTables.statFallback?.has(row.finalId??row.id);
+    const old=!fallback&&m?.baseline;
+    const fields=[["hp","生命"],["atk","物攻"],["def","物防"],["spa","特攻"],["spd","特防"],["spe","速度"]];
+    const sum=fields.reduce((s,[k])=>s+stats[k],0);
+    const n=v=>String(+v.toFixed(1));
+    const signed=x=>(x>0?"+":"")+n(x);
+    const trend=(label,k)=>{
+      const pct=(m[k]/old[k]-1)*100;
+      const delta=m[k+"Score"]-old[k+"Score"],places=old[k+"Rank"]-m[k+"Rank"];
+      const style=x=>x>0?"up":x<0?"down":"";
+      const diff=Math.abs(pct)>1e-8?'<b class="'+style(pct)+'">'+(Math.abs(pct)<.05?(pct>0?"↑":"↓")+"<0.05":signed(pct))+'%</b>':"";
+      const step=places?'<b class="'+style(places)+'">'+(places>0?"↑":"↓")+Math.abs(places)+" 名</b>":"";
+      const points=!diff&&!step&&Math.abs(delta)>=.05?'<b class="'+style(delta)+'">'+signed(delta)+" 分</b>":"";
+      return diff||step||points?label+" "+[diff,step,points].filter(Boolean).join(" "):"";
+    };
+    const change=old?["overall","power"].map((k,i)=>trend(i?"威力":"综合",k)).filter(Boolean).join(" · "):"";
+    const diffStats=old&&fields.some(([k])=>stats[k]!==old.stats[k]);
+    const diffMove=old&&(old.moveKey!==m.moveKey||old.effPower!==m.effPower||old.effAcc!==m.effAcc);
+    const line=a=>moveLabel(a.moveKey)+" · 威力 "+n(a.effPower)+" · 命中 "+n(a.effAcc)+"%";
+    const summary=m?"最强本系　"+line(m):"查看种族值";
+    const extra=fallback?(hasReference?"此形态沿用内置种族值":""):!m?"":!old?"无同系基准":change||(diffStats?"种族值有变化":diffMove?"招式有变化":"");
+    return '<details class="rank-info"><summary>'+summary+(extra?'<span class="trend">'+(change?"较内置　":"")+extra+'</span>':"")+'</summary>'+
+      '<div class="reflabel">'+esc(row.finalName||row.label)+' · '+(fallback?"内置":"游戏")+'种族值　合计 '+sum+'</div>'+
+      '<div class="base-stats">'+fields.map(([k,name])=>'<span>'+name+' <strong>'+stats[k]+'</strong>'+
+        (diffStats&&stats[k]!==old.stats[k]?' <small>原 '+old.stats[k]+'</small>':'')+'</span>').join("")+'</div>'+
+      (m?'<div>按 100 级'+(m.isPhys?"物攻":"特攻")+' '+m.attack+' 计算</div>':'')+
+      (old?'<div class="reflabel">内置基准 → 当前 · '+cn[m.type]+'系</div>'+
+        (diffMove?'<div>原招式　'+line(old)+'</div>':'')+
+        ["overall","power"].map((k,i)=>'<div>'+(i?"威力":"综合")+'　#'+old[k+"Rank"]+' / '+old[k+"Score"].toFixed(1)+' 分 → #'+m[k+"Rank"]+' / '+m[k+"Score"].toFixed(1)+' 分</div>').join(""):"")+
+      '</details>';
+  }
+
   const gradeNames=["普通","少见","稀有","传说","至尊"];
   const gemLabel=k=>{
     if(k==="big")return "经验糖果特大";
@@ -8221,7 +8559,7 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
   const options=entries=>entries.map(([k,v])=>'<option value="'+esc(k)+'">'+esc(v)+'</option>').join("");
   const pick=(title,key,choices)=>'<label>'+title+'<select id="'+key+'">'+options(choices)+'</select></label>';
   const button=(op,txt,cls="",disabled=false)=>'<button type="button" data-op="'+op+'" class="'+cls+'"'+(disabled?' disabled':'')+'>'+txt+'</button>';
-  shell.innerHTML='<style>'+PKC_TRAIN_CSS+'</style><main hidden><section role="dialog" aria-modal="true" aria-labelledby="title">'+
+  shell.innerHTML='<style>'+PKC_TRAIN_CSS+'.rank-info,#score-data details{margin:6px 0;line-height:1.65;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}#score-data .source-info{white-space:pre-line}.rank-info summary:hover,#score-data summary:hover{text-decoration:underline}.rank-info .trend{display:block;color:#c4d5ef}.rank-info .up,#score-data .ok{color:#7de7c6}.rank-info .down{color:#ffac9f}#score-data .warn{color:#ffd689}.rank-info .reflabel{margin-top:5px;color:#c6d5eb}.base-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:2px 4px;padding:6px 8px;border-radius:6px;background:#111d2d;margin:3px 0}.base-stats strong{color:#f0f5fc}</style><main hidden><section role="dialog" aria-modal="true" aria-labelledby="title">'+
     '<header><div><h2 id="title">批量培养</h2><small id="caption">目标为 ★5 · Lv.100</small></div><div class="title">'+button("refresh","刷新")+button("close","关闭")+'</div></header>'+
     '<div id="body"><div id="picker"><div id="controls">'+
     '<label>搜索<input type="search" autocomplete="off" id="q" placeholder="精灵名 / 图鉴编号"></label>'+
@@ -8231,13 +8569,14 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
     pick("属性","type",[["","全部"],...pkcTrainTypes.map(k=>[k,cn[k]])])+
     pick("闪光","shiny",[["","全部"],["yes","闪光"],["no","非闪光"]])+
     '</div><div class="bar"><span id="found"></span>'+button("page","全选本页")+button("clear","清空已选")+button("first","升阶首选")+'</div>'+
-    '<div id="collection"></div><div id="cards"></div><div class="nav" id="pages"></div>'+
-    '<details><summary>评分与培养规则</summary><p>以辅助工具内置图鉴为基准，按 100 级、0 阶、无口味加成计算，同属性比较，计入个体闪光加成。威力按本系输出估算，综合还考虑生命和双防。双属性优先显示对应榜单中表现更好的属性，筛选后显示所选属性。</p>'+
+    '<div id="score-data"></div><div id="collection"></div><div id="cards"></div><div class="nav" id="pages"></div>'+
+    '<details><summary>评分与培养规则</summary><p>按培养终点的种族值换算 100 级、0 阶、无口味的能力值。威力取最强本系招式的有效威力 × 命中率 × 1.5 × 对应物攻或特攻。综合 = 威力 × 生命 ×（物防 + 特防）。速度不参与这两项评分。各系普通形态榜首为 100 分，闪光计入图鉴加成后与同一榜单比较。双属性优先显示对应榜单中表现更好的属性，筛选后显示所选属性。</p>'+
     '<p>普通、闪光分开。每个普通最终形态和每种 Mega 各保留一只，已有满阶满级的也算。多出的同类不列出，也不会被处理。家族有多个分支时优先补普通最终形态。属性、评分和升阶用石按实际培养终点计算。</p>'+
     '<p>先完成普通进化，再循环升级和升阶到 ★5 满级。预留的 Mega 需要你手动进化。仅补购你确认的普通进化道具，糖果、属性石和 Mega 石均不购买。</p></details></div>'+
     '<div id="detail" hidden></div><div id="notice" role="status" hidden class="warning"></div></div>'+
     '<footer><div id="summary"></div><div id="commands" class="title"></div></footer></section></main>';
   const $=s=>shell.querySelector(s), main=$("main"),body=$("#body");
+  $("#score-data").innerHTML=rankSource();
   const selected=new Set(),locks=new Map();
   const filter={q:"",type:"",prog:"",shiny:"",rare:"",sort:"overall"};
   let snap,mode="list",page=0,visible=[],limit=5000000,quote=null,cancelled=false;
@@ -8292,7 +8631,7 @@ function pkcMountTraining({doc,win,read,showTeam,mods,gameData,owned,nameOf,dexO
         '<span class="'+(filter.sort==="overall"?"best":"")+'">综合 #'+m.overallRank+' · '+m.overallScore.toFixed(1)+'</span>'+
         '<span class="'+(filter.sort==="power"?"best":"")+'">威力 #'+m.powerRank+' · '+m.powerScore.toFixed(1)+'</span></div>':
         '<div class="stats">暂无'+(filter.type?cn[filter.type]+"系":"本系")+'输出排名</div>';
-      return '<article class="'+(on?'on ':'')+(r.reason?'off':'')+'"><label class="pick"><input type="checkbox" data-index="'+index+'"'+(on?' checked':'')+(r.reason?' disabled':'')+'>'+pic(r)+'<span>'+display(r)+'</span></label>'+score+
+      return '<article class="'+(on?'on ':'')+(r.reason?'off':'')+'"><label class="pick"><input type="checkbox" data-index="'+index+'"'+(on?' checked':'')+(r.reason?' disabled':'')+'>'+pic(r)+'<span>'+display(r)+'</span></label>'+score+rankDetail(m,r)+
         '<div class="stats"><span>'+esc(r.types.map(k=>cn[k]).join(" / "))+' · '+(r.rank===5?"仅补等级":(gradeNames[r.grade]||"")+"石 × "+pkcNeed(r.rank))+'</span>'+
         (r.reason?'<span class="bad">'+esc(r.reason)+'</span>':button("one-"+index,"升阶资源","tiny"))+'</div></article>';
     }).join("")||'<div class="empty">没有符合条件的精灵</div>';
